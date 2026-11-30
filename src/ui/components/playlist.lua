@@ -571,7 +571,9 @@ function playlist.new(services, trailing)
         if self.morph == 0 and not playlist_state.open and
           not morphing then
           ui.without_fade(function()
-            draw_control_buttons(ass, shown, shown, 0)
+            ui.grow(shown, "left", state.controller.opacity.value, function()
+              draw_control_buttons(ass, shown, shown, 0)
+            end)
           end)
         end
         if trailing_size.w > 0 then
@@ -590,10 +592,12 @@ function playlist.new(services, trailing)
       ui.without_fade(function()
         if self.morph == 0 and not playlist_state.open and
           not morphing then
-          draw_box(ass, shown.x, shown.y, shown.x2, shown.y2,
-            shown.h / 2, "#050708",
-            alpha(self.controls_opacity * (1 - 0x58 / 255)))
-          draw_control_buttons(ass, shown, shown, 0)
+          ui.grow(shown, "left", state.controller.opacity.value, function()
+            draw_box(ass, shown.x, shown.y, shown.x2, shown.y2,
+              shown.h / 2, "#050708",
+              alpha(self.controls_opacity * (1 - 0x58 / 255)))
+            draw_control_buttons(ass, shown, shown, 0)
+          end)
         end
       end)
       ui.draw_shadowed_text(ass, title_x, bounds.y + bounds.h / 2,

@@ -1041,9 +1041,54 @@ local services = {
     toggle_brand_logo = function() return brand_logo:toggle() end,
     draw_text = draw_text, draw_seekbar = draw_seekbar,
     draw_shadowed_text = draw_shadowed_text,
-    -- the controls slide in and out unless controls_animation is "fade"
+    -- controls_animation "slide": the controls slide in and out
     sliding = function()
-      return opts.controls_animation ~= "fade" and not runtime.controller.at_rest
+      return opts.controls_animation == "slide" and not runtime.controller.at_rest
+    end,
+    -- controls_animation "grow": a group of controls (bounds) grows from a
+    -- dot where it rests, into a circle at its end nearest the window edge
+    -- (anchor "left" or "right"), and a pill then stretches out from there.
+    -- Only the drawing changes, so the click areas stay where they rest
+    grow = function(bounds, anchor, progress, draw)
+      if opts.controls_animation ~= "grow" or runtime.controller.at_rest or
+        progress >= 0.999 or not bounds or bounds.h <= 0 then
+        return draw()
+      end
+      local h, w = bounds.h, math.max(bounds.w, bounds.h)
+      -- a round button spends the whole animation growing, a pill about a
+      -- third of it before stretching
+      local split = math.max(0.3, h / w)
+      local grown = clamp(progress / split, 0, 1)
+      local stretched = split < 1 and
+        clamp((progress - split) / (1 - split), 0, 1) or 1
+      local direction = anchor == "right" and -1 or 1
+      local end_x = anchor == "right" and bounds.x2 - h / 2 or bounds.x + h / 2
+      local center_y = bounds.y + h / 2
+      local reach = h / 2 + (w - h) * stretched
+      local near = end_x - direction * h / 2 * grown
+      local far = end_x + direction * (h / 2 * grown + (w - h) * stretched)
+      local x1, x2 = math.min(near, far), math.max(near, far)
+      local saved_transform, saved_fade =
+        ui_renderer.transform, ui_renderer.fade_opacity
+      ui_renderer.transform = {
+        clip = {x1 = x1, y1 = center_y - h / 2 * grown,
+          x2 = x2, y2 = center_y + h / 2 * grown},
+        box = function(_, bx1, by1, bx2, by2)
+          return math.max(bx1, x1), center_y + (by1 - center_y) * grown,
+            math.min(bx2, x2), center_y + (by2 - center_y) * grown, grown
+        end,
+        -- an icon grows once the pill's edge has passed its center, so
+        -- it stays inside the pill
+        text = function(_, x, icon)
+          if not icon then return 1 end
+          return grown *
+            clamp((reach - math.abs(x - end_x)) / (h / 2), 0, 1)
+        end
+      }
+      ui_renderer.fade_opacity = 1
+      draw()
+      ui_renderer.transform, ui_renderer.fade_opacity =
+        saved_transform, saved_fade
     end,
     without_fade = function(draw)
       if opts.controls_animation == "fade" then return draw() end
