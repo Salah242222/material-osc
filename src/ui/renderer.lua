@@ -145,10 +145,15 @@ function renderer.new(args)
       math.ceil(bounds.x2), math.ceil(bounds.y2)))
   end
 
+  local function intersect(a, b)
+    if not a or not b then return a or b end
+    return {x1 = math.max(a.x1, b.x1), y1 = math.max(a.y1, b.y1),
+      x2 = math.min(a.x2, b.x2), y2 = math.min(a.y2, b.y2)}
+  end
+
   -- controls_animation "grow" draws a group of controls through
-  -- service.transform: box() gives where a box goes and how much its
-  -- corners shrink, text() a text's scale (0 hides it), and clip the area
-  -- plain text stays inside
+  -- service.transform: box() gives where a box goes, how much its corners
+  -- shrink and a clip; text() a text's scale (0 hides it), x and a clip
   local function transform_box(x1, y1, x2, y2)
     local transform = service.transform
     if not transform then return x1, y1, x2, y2, 1 end
@@ -157,8 +162,8 @@ function renderer.new(args)
 
   function service:draw_box(ass, x1, y1, x2, y2, radius, color, alpha,
       ignore_controller_fade, clip_bounds)
-    local scale
-    x1, y1, x2, y2, scale = transform_box(x1, y1, x2, y2)
+    local scale, area
+    x1, y1, x2, y2, scale, area = transform_box(x1, y1, x2, y2)
     radius = (radius or 0) * scale
     if x2 <= x1 or y2 <= y1 then return end
     ass:new_event(); ass:pos(x1, y1); ass:an(7)
@@ -166,7 +171,7 @@ function renderer.new(args)
       self:fade_alpha(alpha)
     ass:append(string.format("{\\1c&H%s&\\1a&H%s&\\bord0\\shad0}",
       self:ass_color(color), rendered_alpha))
-    append_clip(ass, clip_bounds)
+    append_clip(ass, intersect(clip_bounds, area))
     ass:draw_start()
     ass:round_rect_cw(0, 0, x2 - x1, y2 - y1, radius or 0)
     ass:draw_stop()
@@ -174,8 +179,8 @@ function renderer.new(args)
 
   function service:draw_round_box(ass, x1, y1, x2, y2,
       top_radius, bottom_radius, color, alpha)
-    local scale
-    x1, y1, x2, y2, scale = transform_box(x1, y1, x2, y2)
+    local scale, area
+    x1, y1, x2, y2, scale, area = transform_box(x1, y1, x2, y2)
     top_radius = (top_radius or 0) * scale
     bottom_radius = bottom_radius and bottom_radius * scale
     if x2 <= x1 or y2 <= y1 then return end
@@ -187,7 +192,7 @@ function renderer.new(args)
     ass:new_event(); ass:pos(x1, y1); ass:an(7)
     ass:append(string.format("{\\1c&H%s&\\1a&H%s&\\bord0\\shad0}",
       self:ass_color(color), self:fade_alpha(alpha)))
-    append_clip(ass)
+    append_clip(ass, area)
     ass:draw_start()
     ass:move_to(top, 0)
     ass:line_to(width - top, 0)
@@ -207,9 +212,11 @@ function renderer.new(args)
 
   function service:draw_connected_pill_segment(ass, join_x, y1, x2, y2,
       color, alpha)
+    local area
     if self.transform then
-      local x1
-      x1, y1, x2, y2 = transform_box(join_x - (y2 - y1) / 2, y1, x2, y2)
+      local x1, _
+      x1, y1, x2, y2, _, area =
+        transform_box(join_x - (y2 - y1) / 2, y1, x2, y2)
       join_x = x1 + (y2 - y1) / 2
     end
     if x2 <= join_x or y2 <= y1 then return end
@@ -222,7 +229,7 @@ function renderer.new(args)
     ass:new_event(); ass:pos(x1, y1); ass:an(7)
     ass:append(string.format("{\\1c&H%s&\\1a&H%s&\\bord0\\shad0}",
       self:ass_color(color), self:fade_alpha(alpha)))
-    append_clip(ass)
+    append_clip(ass, area)
     ass:draw_start()
     ass:move_to(0, 0)
     ass:line_to(width - outer_radius, 0)
@@ -274,22 +281,13 @@ function renderer.new(args)
     local y_scale
     local transform = self.transform
     if transform then
-      -- icons grow where they stand; other text is uncovered by the clip
-      local icon = font == "Material Symbols Rounded"
-      local scale = transform:text(x, icon)
+      local scale, area
+      scale, x, area = transform:text(x, font == "Material Symbols Rounded")
       if scale <= 0.01 then return end
       if scale < 1 then
         x_scale, y_scale = (x_scale or 100) * scale, 100 * scale
       end
-      if not icon then
-        local area = transform.clip
-        clip_bounds = clip_bounds and {
-          x1 = math.max(clip_bounds.x1, area.x1),
-          y1 = math.max(clip_bounds.y1, area.y1),
-          x2 = math.min(clip_bounds.x2, area.x2),
-          y2 = math.min(clip_bounds.y2, area.y2)
-        } or area
-      end
+      clip_bounds = intersect(clip_bounds, area)
     end
     ass:new_event(); ass:pos(x, y); ass:an(alignment or 5)
     local rendered_alpha = ignore_controller_fade and (alpha or "00") or

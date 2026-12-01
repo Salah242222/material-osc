@@ -39,15 +39,17 @@ function controls.new(services)
   end
 
   -- a group of controls that grows in place with controls_animation "grow"
-  -- (see ui.grow); anchor is its end nearest the window edge
-  local function Grow(child, anchor)
+  -- (see ui.grow); anchor is its end nearest the window edge, and
+  -- trailing(bounds) the width of a part that slides out from under it
+  local function Grow(child, anchor, trailing)
     local node = {child = child, anchor = anchor,
       modifier = Modifier():drawBehindInteraction(false)}
     function node:measure(parent)
       return apply_modifier_size(self.modifier, measure_node(self.child, parent), parent)
     end
     function node:grow(draw)
-      ui.grow(self.bounds, self.anchor, state.controller.opacity.value, draw)
+      ui.grow(self.bounds, self.anchor, state.controller.opacity.value, draw,
+        self.bounds and trailing and trailing(self.bounds) or 0)
     end
     function node:draw(ass, bounds)
       self.bounds = bounds
@@ -904,7 +906,10 @@ function controls.new(services)
     end
     node.volume_group =
       Grow(Pill({no_background = true, children = {node.volume}}), "left")
-    node.time_group = Grow(node.time_cache, "left")
+    -- the cached time slides out from under the time
+    node.time_group = Grow(node.time_cache, "left", function(bounds)
+      return measure_node(node.cached, bounds).w
+    end)
     starting[#starting + 1] = node.volume_group
     starting[#starting + 1] = node.time_group
     starting[#starting + 1] = Grow(node.chapter, "left")

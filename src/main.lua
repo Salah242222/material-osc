@@ -1048,13 +1048,24 @@ local services = {
     -- controls_animation "grow": a group of controls (bounds) grows from a
     -- dot where it rests, into a circle at its end nearest the window edge
     -- (anchor "left" or "right"), and a pill then stretches out from there.
-    -- Only the drawing changes, so the click areas stay where they rest
-    grow = function(bounds, anchor, progress, draw)
+    -- A part joined to the pill's far end (trailing: its width, like the
+    -- time pill's cached time) then slides out from under it. Only the
+    -- drawing changes, so the click areas stay where they rest
+    grow = function(bounds, anchor, progress, draw, trailing)
       if opts.controls_animation ~= "grow" or runtime.controller.at_rest or
         progress >= 0.999 or not bounds or bounds.h <= 0 then
         return draw()
       end
-      local h, w = bounds.h, math.max(bounds.w, bounds.h)
+      trailing = trailing or 0
+      local h = bounds.h
+      local w = math.max(bounds.w - trailing, h)
+      -- with a trailing part, the pill takes the first 70% and the part
+      -- slides out over the last half
+      local slid = 1
+      if trailing > 0 then
+        slid = clamp((progress - 0.5) / 0.5, 0, 1)
+        progress = clamp(progress / 0.7, 0, 1)
+      end
       -- a round button spends the whole animation growing, a pill about a
       -- third of it before stretching
       local split = math.max(0.3, h / w)
@@ -1068,21 +1079,44 @@ local services = {
       local near = end_x - direction * h / 2 * grown
       local far = end_x + direction * (h / 2 * grown + (w - h) * stretched)
       local x1, x2 = math.min(near, far), math.max(near, far)
+      local area = {x1 = x1, y1 = center_y - h / 2 * grown,
+        x2 = x2, y2 = center_y + h / 2 * grown}
+      -- the trailing part starts half a height inside the pill's far end
+      -- (rest_far at rest) and follows that end. It shows only past the
+      -- end, reaching into the pill's rounded end as it settles, and its
+      -- text only past the end
+      local rest_far = end_x + direction * (w - h / 2)
+      local join = rest_far - direction * h / 2
+      local shift = (far - rest_far) -
+        direction * (1 - slid) * (trailing + h / 2)
+      local function past(edge)
+        return {x1 = direction > 0 and edge or bounds.x, y1 = bounds.y,
+          x2 = direction > 0 and bounds.x2 or edge, y2 = bounds.y2}
+      end
+      local trailing_area = past(far - direction * h / 2 * slid)
+      local trailing_text_area = past(far)
       local saved_transform, saved_fade =
         ui_renderer.transform, ui_renderer.fade_opacity
       ui_renderer.transform = {
-        clip = {x1 = x1, y1 = center_y - h / 2 * grown,
-          x2 = x2, y2 = center_y + h / 2 * grown},
+        -- a box's new place, how much its corners shrink, and its clip
         box = function(_, bx1, by1, bx2, by2)
+          if trailing > 0 and
+            direction * ((direction > 0 and bx1 or bx2) - join) >= -0.5 then
+            return bx1 + shift, by1, bx2 + shift, by2, 1, trailing_area
+          end
           return math.max(bx1, x1), center_y + (by1 - center_y) * grown,
             math.min(bx2, x2), center_y + (by2 - center_y) * grown, grown
         end,
-        -- an icon grows once the pill's edge has passed its center, so
-        -- it stays inside the pill
+        -- a text's scale, new x and clip: an icon grows once the pill's
+        -- edge has passed its center, so it stays inside the pill; other
+        -- text is uncovered by the pill
         text = function(_, x, icon)
-          if not icon then return 1 end
+          if trailing > 0 and direction * (x - rest_far) >= 0 then
+            return 1, x + shift, trailing_text_area
+          end
+          if not icon then return 1, x, area end
           return grown *
-            clamp((reach - math.abs(x - end_x)) / (h / 2), 0, 1)
+            clamp((reach - math.abs(x - end_x)) / (h / 2), 0, 1), x
         end
       }
       ui_renderer.fade_opacity = 1
