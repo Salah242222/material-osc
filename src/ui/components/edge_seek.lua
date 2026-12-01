@@ -31,7 +31,7 @@ function edge_seek.new(services)
         render()
       end)
     end
-    if side == "right" then
+    if side == "right" and opts.edge_hold_speed then
       -- holding the right side plays at the temporary speed, as on YouTube;
       -- a quick click still seeks
       local visual = state.edge_seek.right
