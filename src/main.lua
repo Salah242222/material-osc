@@ -1081,20 +1081,16 @@ local services = {
       local x1, x2 = math.min(near, far), math.max(near, far)
       local area = {x1 = x1, y1 = center_y - h / 2 * grown,
         x2 = x2, y2 = center_y + h / 2 * grown}
-      -- the trailing part starts half a height inside the pill's far end
-      -- (rest_far at rest) and follows that end. It shows only past the
-      -- end, reaching into the pill's rounded end as it settles, and its
-      -- text only past the end
+      -- the trailing part's inner end keeps hugging the pill's far end
+      -- (rest_far at rest), so none of it is under the see-through pill;
+      -- its outer end slides out, and its text shows only past the pill
       local rest_far = end_x + direction * (w - h / 2)
       local join = rest_far - direction * h / 2
-      local shift = (far - rest_far) -
-        direction * (1 - slid) * (trailing + h / 2)
-      local function past(edge)
-        return {x1 = direction > 0 and edge or bounds.x, y1 = bounds.y,
-          x2 = direction > 0 and bounds.x2 or edge, y2 = bounds.y2}
-      end
-      local trailing_area = past(far - direction * h / 2 * slid)
-      local trailing_text_area = past(far)
+      local follow = far - rest_far
+      local shift = follow - direction * (1 - slid) * (trailing + h / 2)
+      local trailing_text_area = {
+        x1 = direction > 0 and far or bounds.x, y1 = bounds.y,
+        x2 = direction > 0 and bounds.x2 or far, y2 = bounds.y2}
       local saved_transform, saved_fade =
         ui_renderer.transform, ui_renderer.fade_opacity
       ui_renderer.transform = {
@@ -1102,7 +1098,8 @@ local services = {
         box = function(_, bx1, by1, bx2, by2)
           if trailing > 0 and
             direction * ((direction > 0 and bx1 or bx2) - join) >= -0.5 then
-            return bx1 + shift, by1, bx2 + shift, by2, 1, trailing_area
+            if direction > 0 then return bx1 + follow, by1, bx2 + shift, by2, 1 end
+            return bx1 + shift, by1, bx2 + follow, by2, 1
           end
           return math.max(bx1, x1), center_y + (by1 - center_y) * grown,
             math.min(bx2, x2), center_y + (by2 - center_y) * grown, grown
