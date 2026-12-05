@@ -99,6 +99,10 @@ function application_state.new(args)
       caption_loading_id = nil, caption_request_id = 0,
       pending_subtitles = nil
     },
+    -- online subtitle search (status: idle, searching, done, error)
+    subtitle_search = {
+      query = nil, status = "idle", message = nil, items = {}, loading_id = nil
+    },
     sponsorblock = {
       active = false, loading = false, video_id = nil, user_id = nil,
       segments = {}, prompt = nil, feedback = nil, last_segment = nil,

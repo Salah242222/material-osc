@@ -112,6 +112,9 @@ function menu_keyboard.new(args)
     if page == "auto_captions" then
       return #(runtime.ytdl.caption_items or {})
     end
+    if page == "subtitle_search" then
+      return math.max(1, #(runtime.subtitle_search.items or {}))
+    end
     if page == "video_shaders" then return #(snapshot.shader_items or {}) end
     if page == "audio_devices" then return #(snapshot.audio_device_items or {}) end
     return 0

@@ -71,6 +71,19 @@ function filesystem.new(args)
     return mp.command_native({"normalize-path", path}) or path
   end
 
+  local function directory_command(path)
+    return runtime.is_windows and windows_command.powershell(
+      "[System.IO.Directory]::CreateDirectory($argument1) | Out-Null",
+      {path}) or {"mkdir", "-p", path}
+  end
+
+  local function directory_result(ok, result)
+    if ok then return true end
+    local reason = result and result.stderr
+    reason = reason and reason:gsub("^%s+", ""):gsub("%s+$", "") or nil
+    return false, reason ~= "" and reason or nil
+  end
+
   function service:ensure_directory(path)
     if not path or path == "" then return false end
     local info = self:info(path)
@@ -78,14 +91,32 @@ function filesystem.new(args)
       if info.is_dir ~= false then return true end
       return false, "a file already exists at that path"
     end
+    return directory_result(process:run(directory_command(path)))
+  end
+
+  -- deletes a folder (or file) and everything in it, without holding up the
+  -- player; detached, it carries on after mpv quits
+  function service:remove_tree_async(path, callback, detached)
+    callback = callback or function() end
+    if not path or path == "" then return callback(false) end
     local command = runtime.is_windows and windows_command.powershell(
-      "[System.IO.Directory]::CreateDirectory($argument1) | Out-Null",
-      {path}) or {"mkdir", "-p", path}
-    local ok, result = process:run(command)
-    if ok then return true end
-    local reason = result and result.stderr
-    reason = reason and reason:gsub("^%s+", ""):gsub("%s+$", "") or nil
-    return false, reason ~= "" and reason or nil
+      "Remove-Item -LiteralPath $argument1 -Recurse -Force", {path}) or
+      {"rm", "-rf", path}
+    process:run_async(command, detached and {detach = true} or nil,
+      function(ok) callback(ok) end)
+  end
+
+  -- ensure_directory without holding up the player: callback(ok, reason)
+  function service:ensure_directory_async(path, callback)
+    if not path or path == "" then return callback(false) end
+    local info = self:info(path)
+    if info then
+      return callback(info.is_dir ~= false,
+        info.is_dir == false and "a file already exists at that path" or nil)
+    end
+    process:run_async(directory_command(path), nil, function(ok, result)
+      callback(directory_result(ok, result))
+    end)
   end
 
   function service:ensure_parent(path)
@@ -136,33 +167,30 @@ function filesystem.new(args)
   end
 
   function service:extract_archive(archive, directory, callback)
-    local ready, reason = self:ensure_directory(directory)
-    if not ready then
-      callback(false, {}, reason and
-        ("could not create the temporary update directory: " .. reason) or
-        "could not create the temporary update directory")
-      return
-    end
-    local command
-    if runtime.is_windows then
-      command = windows_command.powershell(
-        "Expand-Archive -Force -LiteralPath $argument1 " ..
-          "-DestinationPath $argument2",
-        {archive, directory})
-    else
-      command = {"unzip", "-oq", archive, "-d", directory}
-    end
-    process:run_async(command, nil, function(ok, result)
-      if ok or runtime.is_windows then
-        callback(ok, result, ok and nil or
-          (result.stderr or "could not unpack release"))
+    self:ensure_directory_async(directory, function(ready, reason)
+      if not ready then
+        callback(false, {}, reason and
+          ("could not create the temporary update directory: " .. reason) or
+          "could not create the temporary update directory")
         return
       end
-      process:run_async({"tar", "-xf", archive, "-C", directory}, nil,
-        function(tar_ok, tar_result)
-          callback(tar_ok, tar_result, tar_ok and nil or
-            (tar_result.stderr or result.stderr or "could not unpack release"))
+      -- Windows' own tar unpacks a zip far faster than Expand-Archive, which
+      -- stays as the fallback; elsewhere unzip, then tar
+      local tar = {"tar", "-xf", archive, "-C", directory}
+      local first, second = {"unzip", "-oq", archive, "-d", directory}, tar
+      if runtime.is_windows then
+        first, second = tar, windows_command.powershell(
+          "Expand-Archive -Force -LiteralPath $argument1 " ..
+            "-DestinationPath $argument2",
+          {archive, directory})
+      end
+      process:run_async(first, nil, function(ok, result)
+        if ok then return callback(true, result) end
+        process:run_async(second, nil, function(second_ok, second_result)
+          callback(second_ok, second_result, second_ok and nil or
+            (second_result.stderr or result.stderr or "could not unpack release"))
         end)
+      end)
     end)
   end
 

@@ -232,7 +232,7 @@ function popups.new(services)
     if right_action then
       local actions = right_action[1] and right_action or {right_action}
       for _, action in ipairs(actions) do
-        node.actions[#node.actions + 1] = ChapterCloseButton({
+        local button = ChapterCloseButton({
           name = action.name,
           on_click = action.on_click,
           icon = action.icon,
@@ -241,6 +241,9 @@ function popups.new(services)
           on_press = action.on_press,
           on_release = action.on_release
         })
+        -- an action can come and go, e.g. with an option
+        button.visible = action.visible
+        node.actions[#node.actions + 1] = button
       end
     end
     function node:update(props)
@@ -270,8 +273,12 @@ function popups.new(services)
         w = close_size,
         h = close_size
       }))
-      for index, action in ipairs(self.actions) do
-        local slots_from_right = #self.actions - index
+      local shown = {}
+      for _, action in ipairs(self.actions) do
+        if not action.visible or action.visible() then shown[#shown + 1] = action end
+      end
+      for index, action in ipairs(shown) do
+        local slots_from_right = #shown - index
         if not self.action_on_left then slots_from_right = slots_from_right + 1 end
         draw_node(action, ass, Rect({
           x = bounds.x2 - dp(12) - close_size -
@@ -1648,6 +1655,16 @@ end
         on_click = open_subtitle_link_picker},
       right_action = {
         {
+          name = "settings-subtitles-search",
+          icon = "search",
+          tooltip = "Search Subtitles",
+          visible = function() return services.subtitle_search:available() end,
+          on_click = function()
+            services.subtitle_search:search()
+            set_settings_page("subtitle_search")
+          end
+        },
+        {
           name = "settings-secondary-subtitles",
           icon = "filter_2",
           tooltip = "Secondary Subtitles",
@@ -1693,6 +1710,20 @@ end
       action_icon = "arrow_back", state = settings_state,
       on_select = function(item)
         attach_ytdl_caption(item)
+        return false
+      end
+    })
+    node.subtitle_search = TrackPopup(function() set_settings_page("subtitles") end, {
+      name = "settings-subtitle-search", title = "Search Subtitles",
+      action_icon = "arrow_back", state = settings_state,
+      right_action = {
+        name = "settings-subtitle-search-edit", icon = "edit",
+        tooltip = "Edit Search",
+        on_click = function() services.subtitle_search:edit_query() end
+      },
+      on_select = function(item)
+        if item.search then services.subtitle_search:search()
+        else services.subtitle_search:download(item) end
         return false
       end
     })
@@ -1805,6 +1836,10 @@ end
           page_props.items[#page_props.items + 1] = row_item
         end
         self.auto_captions:update(page_props)
+      elseif settings_state.page == "subtitle_search" then
+        page_props.items = services.subtitle_search:rows()
+        page_props.active_id = nil
+        self.subtitle_search:update(page_props)
       elseif settings_state.page == "speed" then
         page_props.speed = self.speed_value
         self.speed:update(page_props)
@@ -1871,6 +1906,9 @@ end
       end
       if settings_state.page == "auto_captions" then
         page = self.auto_captions
+      end
+      if settings_state.page == "subtitle_search" then
+        page = self.subtitle_search
       end
       if settings_state.page == "speed" then page = self.speed end
       if settings_state.page == "subtitle_style" then
@@ -2008,6 +2046,7 @@ end
         local wide_page = settings_state.page == "subtitles" or
           settings_state.page == "secondary_subtitles" or
           settings_state.page == "auto_captions" or
+          settings_state.page == "subtitle_search" or
           settings_state.page == "video_shaders" or
           settings_state.page == "audio_devices"
         local desired_w = wide_page and dp(420) or
@@ -2025,6 +2064,8 @@ end
             ytdl_state.source == "youtube" and 1 or 0)
         elseif settings_state.page == "auto_captions" then
           item_count = #ytdl_state.caption_items
+        elseif settings_state.page == "subtitle_search" then
+          item_count = #services.subtitle_search:rows()
         elseif settings_state.page == "video_shaders" then
           item_count = #(snapshot.shader_items or {})
         elseif settings_state.page == "audio_devices" then
@@ -2056,6 +2097,7 @@ end
           settings_state.page == "subtitles" or
           settings_state.page == "secondary_subtitles" or
           settings_state.page == "auto_captions" or
+          settings_state.page == "subtitle_search" or
           settings_state.page == "video_shaders" or
           settings_state.page == "audio_devices" then
           local whole_rows = math.max(1, math.floor((max_h - dp(68)) / dp(48)))

@@ -122,7 +122,6 @@ local directory_playlist_module = require "src.services.directory_playlist"
 local stream_quality_module = require "src.services.stream_quality"
 local sponsorblock_module = require "src.services.sponsorblock"
 local media_loader_module = require "src.services.media_loader"
-local subtitle_loader_module = require "src.services.subtitle_loader"
 local shader_loader_module = require "src.services.shader_loader"
 local thumbnail_module = require "src.services.thumbnail_service"
 local bookmark_service_module = require "src.services.bookmark_service"
@@ -782,7 +781,8 @@ local toast_service = toast_service_module.new({
     if render then render(false, "interaction") end
   end
 })
-local subtitle_loader = subtitle_loader_module.new({
+-- main.lua is at Lua's 200-local limit: modules used once are required inline
+local subtitle_loader = require("src.services.subtitle_loader").new({
   dialogs = dialogs,
   render = function(...) return render(...) end
 })
@@ -803,11 +803,10 @@ local media_loader = media_loader_module.new({
 
 local controller
 local playback_indicator
-local bookmark_service = bookmark_service_module.new({
-  mp = mp, format_time = format_time, persistence = persistence,
-  toast = toast_service,
-  render = function(...) return render(...) end,
-  set_input_active = function(active)
+local bookmark_service, subtitle_search
+do
+  -- hides the controls while mpv's console takes text input
+  local function set_input_active(active)
     runtime.controller.input_suppressed = active
     if runtime.timers.hide then
       runtime.timers.hide:kill()
@@ -822,7 +821,21 @@ local bookmark_service = bookmark_service_module.new({
       render()
     end
   end
-})
+  bookmark_service = bookmark_service_module.new({
+    mp = mp, format_time = format_time, persistence = persistence,
+    toast = toast_service,
+    render = function(...) return render(...) end,
+    set_input_active = set_input_active
+  })
+  subtitle_search = require("src.services.subtitle_search").new({
+    mp = mp, utils = utils, http = http, filesystem = filesystem, opts = opts,
+    toast = toast_service, state = runtime.subtitle_search,
+    media_title = media_title, set_settings_page = set_settings_page,
+    set_input_active = set_input_active,
+    render = function(...) return render(...) end
+  })
+  subtitle_search:register()
+end
 local easter_egg_collection = easter_egg_collection_module.new({
   mp = mp,
   persistence = persistence
@@ -981,6 +994,7 @@ local services = {
   timers = timers,
   updater = updater,
   bookmarks = bookmark_service,
+  subtitle_search = subtitle_search,
   easter_eggs = easter_egg_collection,
   context_actions = context_actions,
   menu_items = (function()
@@ -1135,7 +1149,8 @@ local animation_coordinator = animation_coordinator_module.new({
   end,
   needs_display_rate = function()
     return subtitle_position:is_running() or runtime.snapshot.buffering or
-      runtime.ytdl.caption_loading_id ~= nil or brand_logo:is_animating()
+      runtime.ytdl.caption_loading_id ~= nil or subtitle_search:busy() or
+      brand_logo:is_animating()
   end
 })
 local function update_animation_targets(now)
@@ -1197,7 +1212,8 @@ runtime_host = mpv_runtime_module.new({
     local app_running = app:needs_continuous_render()
     local subtitles_moving = subtitle_position:is_running(mp.get_time())
     local buffering = runtime.snapshot.buffering
-    local captions = runtime.ytdl.caption_loading_id ~= nil
+    local captions = runtime.ytdl.caption_loading_id ~= nil or
+      subtitle_search:busy()
     if performance then
       local reason = animation_running and "animation" or
         (tooltip_running and "tooltip") or (app_running and "app") or

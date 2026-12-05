@@ -115,6 +115,9 @@ local definitions = {
   {name = "directory_playlist", default = true, group = "playlist"},
   {name = "directory_playlist_sort", default = "name", group = "playlist",
     normalize = enum("name", {"name", "newest", "oldest"})},
+  {name = "subsource_api_key", default = "", group = "subtitles"},
+  -- empty uses mpv's slang
+  {name = "subtitle_search_languages", default = "", group = "subtitles"},
 
   {name = "youtube_quality", default = "auto", group = "youtube",
     normalize = function(value)

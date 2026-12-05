@@ -129,12 +129,19 @@ function media_title.new(args)
     if filename == "" then filename = path:match("([^/\\]+)$") or path end
     -- look the title up in the background so the file isn't held back
     guess(filename, function(guessed)
+      -- kept for the subtitle search (title, year, season, episode)
+      self.last = {path = path, guess = guessed}
       local title = media_title.format(guessed)
       if not title or mp.get_property("path", "") ~= path then return end
       -- something else forced a title while the lookup ran
       if (mp.get_property("force-media-title", "") or ""):match("%S") then return end
       mp.set_property("file-local-options/force-media-title", title)
     end)
+  end
+
+  -- GuessIt's parse of the file at path, if it ran for it
+  function service:guess_for(path)
+    return self.last and self.last.path == path and self.last.guess or nil
   end
 
   function service:register()

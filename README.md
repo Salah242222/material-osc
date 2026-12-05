@@ -160,6 +160,23 @@ dash. An empty list disables detection for that chapter type.
 </details>
 
 <details>
+<summary>Subtitle search</summary>
+
+| Option | Default | Accepted values | Description |
+| --- | --- | --- | --- |
+| `subsource_api_key` | empty | A SubSource API key | Shows a search button on the Subtitles page that finds subtitles for the playing video on [SubSource](https://subsource.net). Create a free key in the API tab of your SubSource account. |
+| `subtitle_search_languages` | empty | Comma-separated language codes, such as `ar,en` | Languages to search for. Empty uses mpv's `slang`, else English. |
+
+A chosen subtitle is saved as `<video name>.<language>.srt` (never over an
+existing file) in the first folder of mpv's `sub-file-paths` beside the
+video, where mpv looks for subtitles, or next to the video when that's
+empty, and is loaded right away. A download with a whole season saves every
+episode's subtitle there, each named after its episode's video, and loads
+the playing episode's. Online videos use mpv's cache folder instead.
+
+</details>
+
+<details>
 <summary>YouTube</summary>
 
 | Option | Default | Accepted values | Description |
