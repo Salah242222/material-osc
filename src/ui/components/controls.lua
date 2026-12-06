@@ -38,6 +38,26 @@ function controls.new(services)
     return services.precise_seek and services.precise_seek:active()
   end
 
+  -- a group of controls that grows in place with controls_animation "grow"
+  -- (see ui.grow); anchor is its end nearest the window edge, and
+  -- trailing(bounds) the width of a part that slides out from under it
+  local function Grow(child, anchor, trailing)
+    local node = {child = child, anchor = anchor,
+      modifier = Modifier():drawBehindInteraction(false)}
+    function node:measure(parent)
+      return apply_modifier_size(self.modifier, measure_node(self.child, parent), parent)
+    end
+    function node:grow(draw)
+      ui.grow(self.bounds, self.anchor, state.controller.opacity.value, draw,
+        self.bounds and trailing and trailing(self.bounds) or 0)
+    end
+    function node:draw(ass, bounds)
+      self.bounds = bounds
+      self:grow(function() draw_node(self.child, ass, bounds) end)
+    end
+    return node
+  end
+
   local function set_pip_enabled(enabled, requested_window_state)
     timers:cancel(state.pip, "raise_timer")
     if enabled then
@@ -51,6 +71,7 @@ function controls.new(services)
       state.controller.visible = false
       state.controller.pointer_timed_out = true
       state.controller.opacity:snap(0)
+      state.controller.reveal:snap(0)
       mp.set_property_bool("fullscreen", false)
       mp.set_property_bool("window-maximized", false)
       -- resize before pinning: on Windows a geometry change made right after
@@ -402,7 +423,10 @@ function controls.new(services)
     function node:draw(ass, bounds)
       self.bounds = bounds
       if not is_render_pass("dynamic") then return end
-      draw_seekbar(ass, bounds.x, bounds.y + dp(14), bounds.x2)
+      local y = bounds.y + dp(14)
+      ui.reveal({x1 = bounds.x, x2 = bounds.x2, y = y}, function()
+        draw_seekbar(ass, bounds.x, y, bounds.x2)
+      end)
     end
     return node
   end
@@ -875,13 +899,20 @@ function controls.new(services)
       secondary = node.cached
     })
 
-    local starting = {Pill({children = {node.play}})}
+    local starting = {Grow(Pill({children = {node.play}}), "left")}
     if config.opts.prev_next_beside_play then
-      starting[#starting + 1] = Pill({children = {node.previous, node.next}})
+      starting[#starting + 1] =
+        Grow(Pill({children = {node.previous, node.next}}), "left")
     end
-    starting[#starting + 1] = Pill({no_background = true, children = {node.volume}})
-    starting[#starting + 1] = node.time_cache
-    starting[#starting + 1] = node.chapter
+    node.volume_group =
+      Grow(Pill({no_background = true, children = {node.volume}}), "left")
+    -- the cached time slides out from under the time
+    node.time_group = Grow(node.time_cache, "left", function(bounds)
+      return measure_node(node.cached, bounds).w
+    end)
+    starting[#starting + 1] = node.volume_group
+    starting[#starting + 1] = node.time_group
+    starting[#starting + 1] = Grow(node.chapter, "left")
     node.starting = Row({
       gap = dp(8),
       modifier = Modifier():align({horizontal = "starting", vertical = "center"}),
@@ -952,7 +983,7 @@ function controls.new(services)
     node.sponsorblock = SponsorBlockControls()
     node.ending_actions = Row({
       gap = dp(8),
-      children = {node.sponsorblock, node.ending},
+      children = {Grow(node.sponsorblock, "right"), Grow(node.ending, "right")},
       modifier = Modifier():align({
         horizontal = "ending",
         vertical = "center"
@@ -1046,22 +1077,40 @@ function controls.new(services)
         return
       end
       state.seek.precise.strip_bounds = nil
-      draw_node(self.starting, ass, bounds)
-      draw_node(self.ending_actions, ass, bounds)
+      -- slide up from below the window as the controller shows
+      local hidden = ui.sliding() and 1 - state.controller.opacity.value or 0
+      bounds = Rect({x = bounds.x, w = bounds.w, h = bounds.h,
+        y = bounds.y + hidden * (state.viewport.h - bounds.y)})
+      ui.without_fade(function()
+        draw_node(self.starting, ass, bounds)
+        draw_node(self.ending_actions, ass, bounds)
+      end)
     end
 
     function node:draw_dynamic(ass)
       if precise_seeking() then return end
-      if self.volume.bounds then self.volume:draw(ass, self.volume.bounds) end
-      if self.time.bounds then self.time:draw(ass, self.time.bounds) end
-      if self.cached.visible and self.cached_time.bounds then
-        self.cached_time:draw(ass, self.cached_time.bounds)
-      end
+      ui.without_fade(function()
+        if self.volume.bounds then
+          self.volume_group:grow(function()
+            self.volume:draw(ass, self.volume.bounds)
+          end)
+        end
+        self.time_group:grow(function()
+          if self.time.bounds then self.time:draw(ass, self.time.bounds) end
+          if self.cached.visible and self.cached_time.bounds then
+            self.cached_time:draw(ass, self.cached_time.bounds)
+          end
+        end)
+      end)
     end
 
     function node:draw_volume_interaction(ass)
       if precise_seeking() then return end
-      if self.volume.bounds then self.volume:draw(ass, self.volume.bounds) end
+      if self.volume.bounds then
+        self.volume_group:grow(function()
+          self.volume:draw(ass, self.volume.bounds)
+        end)
+      end
     end
 
     return node
@@ -1193,7 +1242,19 @@ function controls.new(services)
     end
 
     function node:draw(ass, bounds)
-      local opacity = clamp(state.window_controls.opacity.value, 0, 1)
+      local shown = state.window_controls.opacity.value
+      local opacity = clamp(shown, 0, 1)
+      if ui.sliding() then
+        -- drop in from above the window like the controls slide up; the base
+        -- pass only places the click areas, so they stay where it comes to rest
+        if is_render_pass("interaction") then
+          bounds = Rect({x = bounds.x, w = bounds.w, h = bounds.h,
+            y = bounds.y - (1 - shown) * bounds.y2})
+        end
+        opacity = 1
+      elseif config.opts.controls_animation == "grow" then
+        opacity = 1
+      end
       local icon_alpha = ass_alpha_for_opacity(opacity)
       self.pill.modifier.background_alpha =
         faded_alpha(self.pill_base_alpha, opacity)
@@ -1202,7 +1263,10 @@ function controls.new(services)
         button.modifier.hover_alpha =
           faded_alpha(button.window_hover_alpha, opacity)
       end
-      draw_node(self.pill, ass, content_bounds(bounds, self.modifier))
+      local pill_bounds = content_bounds(bounds, self.modifier)
+      ui.grow(pill_bounds, "right", shown, function()
+        draw_node(self.pill, ass, pill_bounds)
+      end)
     end
 
     return node
