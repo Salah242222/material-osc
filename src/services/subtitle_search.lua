@@ -108,7 +108,6 @@ end
 function subtitle_search.new(args)
   local mp, utils, http, filesystem = args.mp, args.utils, args.http, args.filesystem
   local opts, toast, render = args.opts, args.toast, args.render
-  local input = require "mp.input"
   local state = args.state
   local service = {}
   local operation, target, request_id = nil, nil, 0
@@ -275,12 +274,10 @@ function subtitle_search.new(args)
   end
 
   function service:edit_query()
-    input.get({
-      prompt = "Search SubSource:",
+    args.prompt({
+      prompt = "Search SubSource:", action = "Search",
       default_text = state.query or "",
-      submit = function(text) if text:match("%S") then self:search(text) end end,
-      opened = function() args.set_input_active(true) end,
-      closed = function() args.set_input_active(false) end
+      submit = function(text) if text:match("%S") then self:search(text) end end
     })
   end
 

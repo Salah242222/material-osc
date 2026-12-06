@@ -1,5 +1,4 @@
 local bookmarks = {}
-local input = require "mp.input"
 
 function bookmarks.new(args)
   local mp = args.mp
@@ -197,12 +196,10 @@ function bookmarks.new(args)
 
   function service:prompt_rename(chapter)
     if not self:is_bookmark(chapter) then return end
-    input.get({
-      prompt = "Bookmark name:",
+    args.prompt({
+      prompt = "Bookmark name:", action = "Save",
       default_text = chapter.title or "",
-      submit = function(title) self:rename(chapter, title) end,
-      opened = function() args.set_input_active(true) end,
-      closed = function() args.set_input_active(false) end
+      submit = function(title) self:rename(chapter, title) end
     })
   end
 

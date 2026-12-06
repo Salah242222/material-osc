@@ -11,10 +11,11 @@ function edge_seek.new(services)
   local service = {}
 
   local function modal_open()
+    -- a text prompt hides the popup it was opened from
     return state.update.open or state.context_menu.open or
-      state.context_menu.pending_x ~= nil or state.playlist.open or
-      state.chapter.open or state.subtitle.open or state.audio.open or
-      state.settings.open
+      state.context_menu.pending_x ~= nil or not state.input_prompt and (
+      state.playlist.open or state.chapter.open or state.subtitle.open or
+      state.audio.open or state.settings.open)
   end
 
   local function register_hitbox(side, bounds, amount)

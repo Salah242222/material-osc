@@ -9,10 +9,15 @@ function pointer.new(runtime)
   end
 
   function service:hitbox_at_cursor()
+    -- while a text prompt is open, the popup hidden under it doesn't take the
+    -- mouse; its buttons, the context menu and the video still do
+    local prompt = runtime.input_prompt
     for index = #runtime.input.order, 1, -1 do
       local name = runtime.input.order[index]
       local box = runtime.input.hitboxes[name]
-      if box.enabled ~= false and self:contains(box) then return name, box end
+      if box.enabled ~= false and not (prompt and box.render_pass == "modal" and
+        not name:match("^prompt%-") and not name:match("^context%-menu%-")) and
+        self:contains(box) then return name, box end
     end
     return nil, nil
   end

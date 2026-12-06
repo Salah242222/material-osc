@@ -1,5 +1,34 @@
 local update_dialog = {}
 
+-- a pill button, filled with the accent color or text only (also used by the
+-- text prompt's buttons, which set its opacity as they fade)
+function update_dialog.action(services, name, label, on_click, filled)
+  local ui, dp = services.ui, services.ui.dp
+  local node = {
+    modifier = ui.Modifier():clickable({name = name, on_click = on_click}):hoverIndication(),
+    label = label, filled = filled
+  }
+  function node:measure() return {w = dp(label == "Cancel" and 92 or 104), h = dp(42)} end
+  function node:draw(ass, bounds)
+    local accent, opacity = services.config.opts.accent_color, self.opacity or 1
+    if self.filled then
+      ui.draw_box(ass, bounds.x, bounds.y, bounds.x2, bounds.y2, bounds.h / 2,
+        accent, ui.alpha(opacity), true)
+    elseif ui.mouse_in(bounds) then
+      ui.draw_box(ass, bounds.x, bounds.y, bounds.x2, bounds.y2, bounds.h / 2,
+        "#FFFFFF", ui.alpha(0.13 * opacity), true)
+    end
+    -- dark text, as on WinUI's accent buttons; white only on a near-black accent
+    local r, g, b = tostring(accent):match("(%x%x)(%x%x)(%x%x)$")
+    local dark = not r or tonumber(r, 16) * 0.299 + tonumber(g, 16) * 0.587 +
+      tonumber(b, 16) * 0.114 > 32
+    ui.draw_text(ass, bounds.x + bounds.w / 2, bounds.y + bounds.h / 2,
+      self.label, 20, self.filled and dark and "#001F28" or "#FFFFFF", ui.alpha(opacity),
+      ui.default_text_font, 5, false, true)
+  end
+  return node
+end
+
 function update_dialog.new(services)
   local state, ui, updater = services.state.update, services.ui, services.updater
   local dp, clamp, alpha = ui.dp, ui.clamp, ui.alpha
@@ -7,26 +36,7 @@ function update_dialog.new(services)
   local draw_box, draw_text, draw_icon = ui.draw_box, ui.draw_text, ui.draw_icon
   local mouse_in = ui.mouse_in
 
-  local function action(name, label, on_click, filled)
-    local node = {
-      modifier = Modifier():clickable({name = name, on_click = on_click}):hoverIndication(),
-      label = label, filled = filled
-    }
-    function node:measure() return {w = dp(label == "Cancel" and 92 or 104), h = dp(42)} end
-    function node:draw(ass, bounds)
-      if self.filled then
-        draw_box(ass, bounds.x, bounds.y, bounds.x2, bounds.y2, bounds.h / 2,
-          services.config.opts.accent_color, "00", true)
-      elseif mouse_in(bounds) then
-        draw_box(ass, bounds.x, bounds.y, bounds.x2, bounds.y2, bounds.h / 2,
-          "#FFFFFF", "DD", true)
-      end
-      draw_text(ass, bounds.x + bounds.w / 2, bounds.y + bounds.h / 2,
-        self.label, 20, self.filled and "#001F28" or "#FFFFFF", "00",
-        ui.default_text_font, 5, false, true)
-    end
-    return node
-  end
+  local function action(...) return update_dialog.action(services, ...) end
 
   local node = {modifier = Modifier():fillMaxWidth():fillMaxHeight()}
   node.backdrop = Modifier():fillMaxWidth():fillMaxHeight():clickable({

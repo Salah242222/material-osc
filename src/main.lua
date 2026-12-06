@@ -223,6 +223,7 @@ local function create_app(services)
   node.context_menu = context_menu_module.new(services)
   node.media_information_close = media_information_close_module.new(services)
   node.update_dialog = update_dialog_module.new(services)
+  node.prompt_actions = require("src.ui.components.prompt_actions").new(services)
   node.edge_seek = edge_seek_module.new(services)
   node.temporary_speed = temporary_speed_indicator_module.new({
     state = state.temporary_speed,
@@ -345,10 +346,11 @@ local function create_app(services)
   local function modal_is_open()
     local playlist_visible, chapter_visible, settings_visible, context_visible =
       visibility()
-    return state.update.open or playlist_visible or chapter_visible or
-      settings_visible or context_visible or
+    -- a text prompt hides the popup it was opened from
+    return state.update.open or context_visible or not state.input_prompt and (
+      playlist_visible or chapter_visible or settings_visible or
       state.subtitle.open or state.subtitle.animation:is_running() or
-      state.audio.open or state.audio.animation:is_running()
+      state.audio.open or state.audio.animation:is_running())
   end
 
   function node:draw_base(ass, root)
@@ -553,6 +555,7 @@ local function create_app(services)
     elseif settings_visible then ui.draw_node(self.settings, ass, root) end
     if context_visible then ui.draw_node(self.context_menu, ass, root) end
     if state.update.open then ui.draw_node(self.update_dialog, ass, root) end
+    ui.draw_node(self.prompt_actions, ass, root)
     state.input.drawing_keyboard_focus = false
     state.pointer.x, state.pointer.y = pointer_x, pointer_y
     if not self.playlist_empty then self.temporary_speed:draw(ass, root) end
@@ -591,6 +594,7 @@ local function create_app(services)
         state.edge_seek.left.opacity.value > 0.001 or
         state.edge_seek.right.opacity.value > 0.001)) or
       state.tooltip.opacity.value > 0.001 or state.update.open or
+      state.input_prompt or state.prompt_reveal.value > 0.001 or
       (not self.playlist_empty and (
         state.temporary_speed.active or self.media_information_close.visible)) then
       return true
@@ -833,17 +837,20 @@ do
       render()
     end
   end
+  local function prompt(options)
+    require("src.ui.components.prompt_actions").open(options, runtime, dp, set_input_active)
+  end
   bookmark_service = bookmark_service_module.new({
     mp = mp, format_time = format_time, persistence = persistence,
     toast = toast_service,
     render = function(...) return render(...) end,
-    set_input_active = set_input_active
+    prompt = prompt
   })
   subtitle_search = require("src.services.subtitle_search").new({
     mp = mp, utils = utils, http = http, filesystem = filesystem, opts = opts,
     toast = toast_service, state = runtime.subtitle_search,
     media_title = media_title, set_settings_page = set_settings_page,
-    set_input_active = set_input_active,
+    prompt = prompt,
     render = function(...) return render(...) end
   })
   subtitle_search:register()

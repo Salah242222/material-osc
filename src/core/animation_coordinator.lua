@@ -8,6 +8,7 @@ function animation_coordinator.new(args)
     runtime.controller.reveal,
     runtime.seek.preview_opacity,
     runtime.window_controls.opacity,
+    runtime.prompt_reveal,
     runtime.volume.animation,
     runtime.context_menu.animation,
     runtime.context_menu.width_animation,
@@ -150,12 +151,14 @@ function animation_coordinator.new(args)
       runtime.context_menu.animation.value > 0.001 or
       runtime.context_menu.width_animation:is_running() or
       runtime.context_menu.height_animation:is_running()
-    local modal = runtime.update.open or context_visible or runtime.playlist.open or
+    -- a text prompt hides the popup it was opened from
+    local edge_modal = runtime.update.open or context_visible or
+      not runtime.input_prompt and (runtime.playlist.open or
       runtime.playlist.animation:is_running() or
       runtime.chapter.open or runtime.chapter.animation.value > 0.001 or
-      runtime.settings.open or runtime.settings.animation.value > 0.001
-    local edge_modal = modal or runtime.subtitle.open or runtime.audio.open or
-      runtime.subtitle.animation:is_running() or runtime.audio.animation:is_running()
+      runtime.settings.open or runtime.settings.animation.value > 0.001 or
+      runtime.subtitle.open or runtime.audio.open or
+      runtime.subtitle.animation:is_running() or runtime.audio.animation:is_running())
     local edge_allowed = playback_available and
       args.single_click_actions_enabled() and
       not runtime.controller.pointer_timed_out and
@@ -182,6 +185,8 @@ function animation_coordinator.new(args)
       runtime.controller.opacity.damping = 32
     end
     runtime.controller.reveal:update(now)
+    runtime.prompt_reveal:set_target(runtime.input_prompt and 1 or 0)
+    runtime.prompt_reveal:update(now)
     runtime.seek.preview_opacity:set_target(
       runtime.seek.position_pill_visible and 1 or 0, now)
     runtime.seek.preview_opacity:update(now)
