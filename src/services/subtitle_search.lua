@@ -181,8 +181,8 @@ function subtitle_search.new(args)
 
   local function result_rows(subtitles)
     local file_words = words(mp.get_property("filename", "") or "")
-    local order = {}
-    for index, language in ipairs(languages()) do order[language] = index end
+    local wanted, order = languages(), {}
+    for index, language in ipairs(wanted) do order[language] = index end
     local rows = {}
     for _, subtitle in ipairs(subtitles) do
       local names = subtitle.releaseInfo or subtitle.releaseName or {}
@@ -204,7 +204,7 @@ function subtitle_search.new(args)
           if file_words[word] then score = score + 1 end
         end
         local language = tostring(subtitle.language or "")
-        local known = BY_CODE[language:lower():gsub("[^%w]+", "_")] or languages()[1]
+        local known = BY_CODE[language:lower():gsub("[^%w]+", "_")] or wanted[1]
         rows[#rows + 1] = {
           id = subtitle.subtitleId or subtitle.id,
           subtitle = true,
@@ -475,13 +475,8 @@ function subtitle_search.new(args)
     if #state.items == 0 then
       return {{id = "status", label = "No subtitles found", details = state.query}}
     end
-    local rows = {}
-    for index, item in ipairs(state.items) do
-      rows[index] = {id = item.id, subtitle = true, label = item.label,
-        details = item.details, code = item.code,
-        loading = item.id == state.loading_id}
-    end
-    return rows
+    for _, item in ipairs(state.items) do item.loading = item.id == state.loading_id end
+    return state.items
   end
 
   -- a new file starts over, and anything still loading is dropped
@@ -497,7 +492,7 @@ function subtitle_search.new(args)
     mp.register_event("shutdown", function()
       self:reset()
       for path in pairs(cached_downloads) do
-        if filesystem:info(path) then filesystem:remove_tree_async(path, nil, true) end
+        if filesystem:info(path) then filesystem:remove_tree_async(path, true) end
       end
     end)
   end
