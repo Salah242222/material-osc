@@ -970,8 +970,7 @@ function controls.new(services)
       local compact = config.opts.compact_controls == "auto" and
         state.viewport.w < dp(560)
       state.controller.compact = compact
-      self.tiny = compact and state.viewport.w < dp(360)
-      state.controller.tiny = self.tiny
+      state.controller.tiny = compact and state.viewport.w < dp(360)
       self.screenshot_visibility:set_visible(config.opts.screenshot_button and not compact)
       self.info_visibility:set_visible(config.opts.info_button and not compact)
       self.chapter_name = snapshot.chapter_name
@@ -1052,40 +1051,32 @@ function controls.new(services)
     -- chapter name gets the room left after it, shortened to fit, and hides
     -- when only a few letters would
     function node:fit_row(bounds)
+      local tiny = state.controller.tiny
       self.chapter:set_visible(false)
-      self.time_visibility:set_visible(not self.tiny)
+      self.settings_visibility:set_visible(not tiny)
+      self.time_visibility:set_visible(not tiny)
       self.pip_visibility:set_visible(config.opts.pip_button)
       self.ontop_visibility:set_visible(config.opts.ontop_button)
       local function overflows()
         return measure_node(self.starting, bounds).w + dp(16) +
           measure_node(self.ending_actions, bounds).w > bounds.w
       end
-      -- the settings button stays while it fits and gives way before the time
-      self.settings_visibility:set_visible(not self.tiny)
-      if not self.tiny and overflows() then
-        self.settings_visibility:set_visible(false)
-      end
-      if not self.tiny and overflows() then
-        self.time_visibility:set_visible(false)
-      end
-      -- then the pin, and picture-in-picture last, once even it would not fit
-      if config.opts.ontop_button and overflows() then
-        self.ontop_visibility:set_visible(false)
-      end
-      if config.opts.pip_button and overflows() then
-        self.pip_visibility:set_visible(false)
+      -- while the row overflows, settings gives way first, then the time, the
+      -- pin, and picture-in-picture last
+      for _, item in ipairs({self.settings_visibility, self.time_visibility,
+        self.ontop_visibility, self.pip_visibility}) do
+        if item.visible and overflows() then item:set_visible(false) end
       end
       if not self.time_visibility.visible then
         -- the clock is redrawn every second at these bounds, so forget them
         self.time.bounds, self.cached_time.bounds = nil, nil
       end
-      if self.tiny then return end
-      local name = self.chapter_name
+      local name = not tiny and self.chapter_name
       if not name then return end
       self.chapter_text:update({text = ""})
-      local pill_chrome = measure_node(self.chapter_content, bounds).w
       local room = bounds.w - measure_node(self.starting, bounds).w -
-        measure_node(self.ending_actions, bounds).w - dp(8) - dp(16) - pill_chrome
+        measure_node(self.ending_actions, bounds).w - dp(24) -
+        measure_node(self.chapter_content, bounds).w
       if room < dp(48) then return end
       self.chapter_text:update({
         text = ui.truncate_to_width(name, room, self.chapter_text.size)
