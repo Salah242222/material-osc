@@ -63,16 +63,13 @@ function renderer.new(args)
 
   function service:fade_alpha(alpha)
     alpha = alpha or "00"
-    -- controls that slide in and out (fade_opacity 1) and the seekbar's
-    -- reveal set their own opacity instead of the controller's fade
-    local opacity = self.fade_opacity
-    local cached = not opacity and frame_fade_cache[alpha]
+    -- controls that slide or grow in, and the seekbar's reveal, skip the
+    -- controller's fade
+    if self.no_fade then return alpha end
+    local cached = frame_fade_cache[alpha]
     if cached then return cached end
     local base = tonumber(alpha or "00", 16) or 0
-    if opacity then
-      return string.format("%02X", math.floor(255 - (255 - base) * opacity + 0.5))
-    end
-    opacity = self:clamp(runtime.controller.opacity.value, 0, 1)
+    local opacity = self:clamp(runtime.controller.opacity.value, 0, 1)
     local converted =
       string.format("%02X", math.floor(255 - (255 - base) * opacity + 0.5))
     frame_fade_cache[alpha] = converted

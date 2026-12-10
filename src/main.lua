@@ -1109,8 +1109,7 @@ local services = {
       local trailing_text_area = {
         x1 = direction > 0 and far or bounds.x, y1 = bounds.y,
         x2 = direction > 0 and bounds.x2 or far, y2 = bounds.y2}
-      local saved_transform, saved_fade =
-        ui_renderer.transform, ui_renderer.fade_opacity
+      local saved_transform, saved_fade = ui_renderer.transform, ui_renderer.no_fade
       ui_renderer.transform = {
         -- a box's new place, how much its corners shrink, and its clip
         box = function(_, bx1, by1, bx2, by2)
@@ -1134,16 +1133,15 @@ local services = {
             clamp((reach - math.abs(x - end_x)) / (h / 2), 0, 1), x
         end
       }
-      ui_renderer.fade_opacity = 1
+      ui_renderer.no_fade = true
       draw()
-      ui_renderer.transform, ui_renderer.fade_opacity =
-        saved_transform, saved_fade
+      ui_renderer.transform, ui_renderer.no_fade = saved_transform, saved_fade
     end,
     without_fade = function(draw)
       if opts.controls_animation == "fade" then return draw() end
-      ui_renderer.fade_opacity = 1
+      ui_renderer.no_fade = true
       draw()
-      ui_renderer.fade_opacity = nil
+      ui_renderer.no_fade = nil
     end,
     -- shows the seekbar (area: its x1 and x2) spreading out sideways from
     -- where the pointer was as the controller shows (from the playback
@@ -1173,9 +1171,9 @@ local services = {
       if x2 <= x1 then return end
       ui_renderer.clip_override =
         string.format("%d,0,%d,%d", x1, x2, runtime.viewport.h)
-      ui_renderer.fade_opacity = 1
+      ui_renderer.no_fade = true
       draw()
-      ui_renderer.clip_override, ui_renderer.fade_opacity = nil, nil
+      ui_renderer.clip_override, ui_renderer.no_fade = nil, nil
     end,
     push_clip = function(bounds) ui_renderer:push_clip(bounds) end,
     pop_clip = function() ui_renderer:pop_clip() end,
