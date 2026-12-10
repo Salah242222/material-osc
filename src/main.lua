@@ -17,28 +17,33 @@ local config_watcher
 local normalize_option_values
 do -- a block keeps these out of main.lua's 200-local limit
   -- accent_color=system follows the Windows accent color, read once per start
-  local system_accent
+  local system_accent, opts_follow_system
   local function windows_accent()
     if system_accent then return system_accent end
     system_accent = option_defaults.accent_color
     if package.config:sub(1, 1) ~= "\\" then return system_accent end
-    local result = mp.command_native({name = "subprocess", playback_only = false,
+    -- read in the background: mpv waits for scripts to load before opening its window
+    mp.command_native_async({name = "subprocess", playback_only = false,
       capture_stdout = true, args = {"reg", "query",
-        "HKCU\\Software\\Microsoft\\Windows\\DWM", "/v", "AccentColor"}})
-    local abgr = result and result.status == 0 and
-      (result.stdout or ""):match("AccentColor%s+REG_DWORD%s+0x(%x+)")
-    if abgr then
+        "HKCU\\Software\\Microsoft\\Windows\\DWM", "/v", "AccentColor"}}, function(_, result)
+      local abgr = result and result.status == 0 and
+        (result.stdout or ""):match("AccentColor%s+REG_DWORD%s+0x(%x+)")
+      if not abgr then return end
       abgr = string.format("%08x", tonumber(abgr, 16))
       system_accent = "#" .. abgr:sub(7, 8) .. abgr:sub(5, 6) .. abgr:sub(3, 4)
       msg.verbose("accent_color follows the Windows accent: " .. system_accent)
-    end
+      if opts_follow_system then
+        opts.accent_color = system_accent
+        if options_update_handler then options_update_handler({accent_color = true}) end
+      end
+    end)
     return system_accent
   end
   normalize_option_values = function(values)
     config_schema.normalize(values)
-    if tostring(values.accent_color):lower() == "system" then
-      values.accent_color = windows_accent()
-    end
+    local system = tostring(values.accent_color):lower() == "system"
+    if values == opts then opts_follow_system = system end
+    if system then values.accent_color = windows_accent() end
     return values
   end
 end
@@ -661,11 +666,8 @@ local text_intrinsic_width = text_metrics.width
 local truncate_utf8_to_width = text_metrics.truncate_to_width
 
 local configured_volume_max = mp.get_property_number("volume-max", 100) or 100
-local max_volume_percentage = configured_volume_max
-if opts.max_volume_percentage ~= option_defaults.max_volume_percentage then
-  max_volume_percentage = opts.max_volume_percentage
-end
-max_volume_percentage = math.max(100, max_volume_percentage)
+local max_volume_percentage = math.max(100, opts.max_volume_percentage > 0 and
+  opts.max_volume_percentage or configured_volume_max)
 mp.set_property_number("volume-max", max_volume_percentage)
 
 local ass_color = function(hex) return ui_renderer:ass_color(hex) end
@@ -1092,6 +1094,15 @@ local temporary_speed = temporary_speed_module.new({
 })
 services.temporary_speed = temporary_speed
 services.subtitle_position = subtitle_position
+-- subtitle style at start (from mpv.conf, else mpv's defaults), for reset
+services.subtitle_defaults = {
+  delay = mp.get_property_number("sub-delay", 0),
+  font_size = mp.get_property_number("sub-font-size", 38),
+  border = mp.get_property_number("sub-outline-size", 1.65),
+  color = mp.get_property("sub-color", "#FFFFFFFF"),
+  font = mp.get_property("sub-font", "sans-serif"),
+  secondary_position = mp.get_property_number("secondary-sub-pos", 0)
+}
 local app = create_app(services)
 
 local snapshot_reader = snapshot_module.cached_reader({
@@ -1108,6 +1119,7 @@ end
 local animation_coordinator = animation_coordinator_module.new({
   runtime = runtime, mouse_in = mouse_in, tooltip = tooltip_service,
   empty_state_visible = function() return app.empty_visible end,
+  horizontal_volume = function() return opts.volume_slider == "horizontal" end,
   show_window_controls_with_controller = function()
     return opts.show_on_mouse_move
   end,
@@ -1367,7 +1379,8 @@ options_update_handler = function(changed)
     app:update_video_presence(runtime.snapshot)
   end
   if changed.max_volume_percentage then
-    max_volume_percentage = opts.max_volume_percentage
+    max_volume_percentage = math.max(100, opts.max_volume_percentage > 0 and
+      opts.max_volume_percentage or configured_volume_max)
     services.config.max_volume_percentage = max_volume_percentage
     mp.set_property_number("volume-max", max_volume_percentage)
   end

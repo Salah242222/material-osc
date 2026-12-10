@@ -47,6 +47,8 @@ local definitions = {
   {name = "show_empty_screen", default = true, group = "appearance"},
   {name = "screenshot_button", default = true, group = "appearance"},
   {name = "pip_button", default = true, group = "appearance"},
+  {name = "volume_slider", default = "vertical", group = "appearance",
+    normalize = enum("vertical", {"vertical", "horizontal"})},
   {name = "ontop_button", default = false, group = "appearance"},
   {name = "info_button", default = false, group = "appearance"},
   {name = "prev_next_beside_play", default = false, group = "appearance"},
@@ -57,6 +59,7 @@ local definitions = {
 
   {name = "mouse_timeout", default = 2, group = "behavior"},
   {name = "show_on_mouse_move", default = false, group = "behavior"},
+  {name = "keep_controls_on_hover", default = false, group = "behavior"},
   {name = "single_click_actions_enabled", default = true, group = "behavior"},
   {name = "drag_border", default = 16, group = "behavior",
     normalize = number({default = 16, min = 0})},
@@ -84,8 +87,12 @@ local definitions = {
   {name = "show_remaining_time", default = false, group = "behavior"},
   {name = "adjust_time_with_speed", default = true, group = "behavior"},
   {name = "adjust_subtitle_position", default = true, group = "behavior"},
-  {name = "max_volume_percentage", default = 150, group = "behavior",
-    normalize = number({default = 150, min = 100})},
+  -- 0 keeps mpv's volume-max
+  {name = "max_volume_percentage", default = 0, group = "behavior",
+    normalize = function(value)
+      value = tonumber(value) or 0
+      return value > 0 and math.max(100, value) or 0
+    end},
   {name = "guessit", default = true, group = "behavior"},
   {name = "skip_intro_outro_chapters", default = "ask", group = "behavior",
     normalize = enum("ask", {"yes", "no", "ask"})},

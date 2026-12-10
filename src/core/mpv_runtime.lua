@@ -262,6 +262,8 @@ function mpv_runtime.new(args)
       {"sub-delay", "number"}, {"sub-font-size", "number"},
       {"sub-outline-size", "number"}, {"sub-color", "string"},
       {"sub-font", "string"}, {"volume-max", "number"},
+      {"tone-mapping", "string"}, {"gamut-mapping-mode", "string"},
+      {"hdr-compute-peak", "string"},
       {"audio-delay", "number"}, {"audio-device", "string"},
       {"audio-device-list", "native"}, {"af", "native"}
     }) do

@@ -694,7 +694,7 @@ end
 
   local function SubtitleStylePopup(on_back)
     local node = {
-      width = dp(360), height = dp(332), interactive = false,
+      width = dp(360), height = dp(376), interactive = false,
       panel_alpha = "00", text_alpha = "00", secondary_alpha = "00",
       hover_alpha = "00", delay_value = 0, font_size = 38, border_size = 1.65,
       position = 100,
@@ -704,12 +704,14 @@ end
       })
     }
     local function reset_subtitle_style()
-      mp.set_property_number("sub-delay", 0)
-      mp.set_property_number("sub-font-size", 38)
-      mp.set_property_number("sub-outline-size", 1.65)
-      mp.set_property("sub-color", "#FFFFFFFF")
-      mp.set_property("sub-font", "sans-serif")
+      local defaults = services.subtitle_defaults
+      mp.set_property_number("sub-delay", defaults.delay)
+      mp.set_property_number("sub-font-size", defaults.font_size)
+      mp.set_property_number("sub-outline-size", defaults.border)
+      mp.set_property("sub-color", defaults.color)
+      mp.set_property("sub-font", defaults.font)
       services.subtitle_position:set_baseline(services.subtitle_position.configured)
+      mp.set_property_number("secondary-sub-pos", defaults.secondary_position)
       render()
     end
     node.header = ChapterHeader(on_back, "Subtitle Settings", "arrow_back", {
@@ -738,8 +740,15 @@ end
       position:set_baseline(clamp(position.baseline + step, 0, 150))
       render() -- sub-pos isn't observed, so redraw to show the new value
     end
-    node.height_row = SubtitleAdjustRow("subtitle-height", "Height",
+    local function move_secondary(step)
+      local position = mp.get_property_number("secondary-sub-pos", 0)
+      mp.set_property_number("secondary-sub-pos", clamp(position + step, 0, 150))
+      render()
+    end
+    node.height_row = SubtitleAdjustRow("subtitle-height", "Primary height",
       function() move_subtitles(1) end, function() move_subtitles(-1) end)
+    node.secondary_height_row = SubtitleAdjustRow("subtitle-secondary-height",
+      "Secondary height", function() move_secondary(1) end, function() move_secondary(-1) end)
     node.border = SubtitleAdjustRow("subtitle-border", "Border",
       function()
         mp.set_property_number("sub-outline-size", clamp(node.border_size - 0.5, 0, 10))
@@ -777,6 +786,8 @@ end
       common.value = string.format("%g", self.font_size); self.font_size_row:update(common)
       self.position = services.subtitle_position.baseline
       common.value = string.format("%g", 100 - self.position); self.height_row:update(common)
+      common.value = string.format("%g", 100 - mp.get_property_number("secondary-sub-pos", 0))
+      self.secondary_height_row:update(common)
       common.value = string.format("%g", self.border_size); self.border:update(common)
       local color_name = normalize_subtitle_color(self.color)
       for _, item in ipairs(subtitle_colors) do
@@ -792,8 +803,8 @@ end
       draw_box(ass, bounds.x, bounds.y, bounds.x2, bounds.y2,
         dp(30), "#050708", self.panel_alpha)
       draw_node(self.header, ass, Rect({x = bounds.x, y = bounds.y, w = bounds.w, h = dp(56)}))
-      local rows = {self.delay, self.font_size_row, self.height_row, self.border,
-        self.color_row, self.font_row}
+      local rows = {self.delay, self.font_size_row, self.height_row,
+        self.secondary_height_row, self.border, self.color_row, self.font_row}
       local y = bounds.y + dp(60)
       for _, row in ipairs(rows) do
         draw_node(row, ass, Rect({x = bounds.x + dp(8), y = y,
@@ -1092,9 +1103,9 @@ end
 
   local function VideoSettingsPopup(on_back)
     local node = {
-      width = dp(380), height = dp(332), interactive = false,
+      width = dp(380), height = dp(376), interactive = false,
       panel_alpha = "00", text_alpha = "00", secondary_alpha = "00",
-      hover_alpha = "00", crop = "", gamma = 0, brightness = 0,
+      hover_alpha = "00", crop = "", gamma = 0, brightness = 0, hdr = false,
       contrast = 0, saturation = 0, rotation = 0, shader_count = 0,
       keepaspect = true, panscan = 0,
       modifier = Modifier():clickable({
@@ -1157,6 +1168,8 @@ end
       end)
     node.shaders_row = SettingsActionRow("video-settings-shaders", "texture",
       function() set_settings_page("video_shaders") end)
+    node.hdr_row = SettingsActionRow("video-settings-hdr", "hdr_on",
+      function() set_settings_page("video_hdr") end)
     function node:update(props)
       update_fields(self, props)
       self.modifier.fixed_width, self.modifier.fixed_height = self.width, self.height
@@ -1177,6 +1190,8 @@ end
       self.rotation_row:update(common)
       common.label, common.value = "Shaders", tostring(self.shader_count)
       self.shaders_row:update(common)
+      common.label, common.value = "HDR tone mapping", self.hdr or ""
+      self.hdr_row:update(common)
     end
     function node:measure(parent)
       return apply_modifier_size(self.modifier, {w = self.width, h = self.height}, parent)
@@ -1191,6 +1206,8 @@ end
         {self.contrast_row, 44}, {self.saturation_row, 44},
         {self.rotation_row, 44}, {self.shaders_row, 44}
       }
+      -- tone mapping only applies to HDR video, so the row is hidden for SDR
+      if self.hdr then rows[#rows + 1] = {self.hdr_row, 44} end
       local y = bounds.y + dp(60)
       for _, entry in ipairs(rows) do
         draw_node(entry[1], ass, Rect({x = bounds.x + dp(8), y = y,
@@ -1201,15 +1218,318 @@ end
     return node
   end
 
-  -- evens out quiet dialogue and loud scenes; the label lets material-osc find
-  -- and toggle its own filter without touching filters from mpv.conf
-  local NORMALIZE_FILTER = "@mosc-normalize:dynaudnorm=f=75:g=25:p=0.55"
+  -- HDR tone mapping (to SDR, or to an HDR screen's limits): each row steps
+  -- through the choices mpv offers, leaving out the ones mpv's manual marks
+  -- as --vo=gpu-next only when the older vo=gpu renders
+  local hdr_options = {
+    {name = "tone-mapping", label = "Tone mapping",
+      gpu_next_only = {spline = true, ["bt.2446a"] = true, ["st2094-40"] = true}},
+    {name = "gamut-mapping-mode", label = "Gamut mapping",
+      gpu_next_only = {perceptual = true, relative = true, saturation = true,
+        absolute = true, darken = true, linear = true}},
+    {name = "hdr-compute-peak", label = "Peak detection", gpu_next_only = {}}
+  }
+
+  local function hdr_choice_label(value)
+    value = tostring(value or "")
+    if value == "yes" then return "On" elseif value == "no" then return "Off" end
+    if value:match("^bt%.") or value:match("^st%d") then
+      return (value:gsub("^%a+", string.upper))
+    end
+    return value:sub(1, 1):upper() .. value:sub(2)
+  end
+
+  local function HdrSettingsPopup(on_back)
+    local node = {
+      width = dp(380), height = dp(200), interactive = false,
+      panel_alpha = "00", text_alpha = "00", secondary_alpha = "00",
+      hover_alpha = "00", values = {}, rows = {},
+      modifier = Modifier():clickable({
+        name = "video-hdr-panel", enabled = false, on_click = function() end
+      })
+    }
+    -- values from before the first change made here (mpv.conf or a profile);
+    -- Reset puts them back
+    local originals = {}
+    local function step(option, direction)
+      local name = option.name
+      local choices = mp.get_property_native("option-info/" .. name .. "/choices")
+      if type(choices) ~= "table" then return end
+      if mp.get_property("current-vo") ~= "gpu-next" then
+        local supported = {}
+        for _, choice in ipairs(choices) do
+          if not option.gpu_next_only[choice] then supported[#supported + 1] = choice end
+        end
+        choices = supported
+      end
+      if #choices == 0 then return end
+      local current = mp.get_property(name)
+      if originals[name] == nil then originals[name] = current end
+      mp.set_property(name, cycle_option(choices, current, direction,
+        function(v) return v end))
+    end
+    node.header = ChapterHeader(on_back, "HDR tone mapping", "arrow_back", {
+      name = "video-hdr-reset", icon = "restart_alt",
+      tooltip = "Reset HDR Settings",
+      on_click = function()
+        for name, value in pairs(originals) do mp.set_property(name, value) end
+        originals = {}
+      end
+    })
+    for index, option in ipairs(hdr_options) do
+      node.rows[index] = SubtitleAdjustRow("video-hdr-" .. option.name, option.label,
+        function() step(option, -1) end, function() step(option, 1) end)
+    end
+    function node:update(props)
+      update_fields(self, props)
+      self.modifier.fixed_width, self.modifier.fixed_height = self.width, self.height
+      self.modifier.pointer_enabled = self.interactive
+      self.header:update({alpha = self.text_alpha, hover_alpha = self.hover_alpha,
+        interactive = self.interactive})
+      for index, option in ipairs(hdr_options) do
+        self.rows[index]:update({interactive = self.interactive,
+          text_alpha = self.text_alpha, secondary_alpha = self.secondary_alpha,
+          hover_alpha = self.hover_alpha,
+          value = hdr_choice_label(self.values[option.name])})
+      end
+    end
+    function node:measure(parent)
+      return apply_modifier_size(self.modifier, {w = self.width, h = self.height}, parent)
+    end
+    function node:draw(ass, bounds)
+      draw_box(ass, bounds.x, bounds.y, bounds.x2, bounds.y2,
+        dp(30), "#050708", self.panel_alpha)
+      draw_node(self.header, ass, Rect({x = bounds.x, y = bounds.y,
+        w = bounds.w, h = dp(56)}))
+      local y = bounds.y + dp(60)
+      for _, row in ipairs(self.rows) do
+        draw_node(row, ass, Rect({x = bounds.x + dp(8), y = y,
+          w = bounds.w - dp(16), h = dp(44)}))
+        y = y + dp(44)
+      end
+    end
+    return node
+  end
+
+  -- equalizer: one firequalizer in mpv's af list, labeled so material-osc can
+  -- find and replace its own filter without touching filters from mpv.conf
+  local EQ_LABEL = "mosc-eq"
+  local eq_bands = {
+    {freq = 60, label = "60 Hz"}, {freq = 230, label = "230 Hz"},
+    {freq = 910, label = "910 Hz"}, {freq = 3600, label = "3.6 kHz"},
+    {freq = 14000, label = "14 kHz"}
+  }
+  local eq_presets = {
+    {name = "Flat", gains = {0, 0, 0, 0, 0}},
+    {name = "Bass boost", gains = {6, 3, 0, 0, 0}},
+    {name = "Treble boost", gains = {0, 0, 0, 3, 6}},
+    {name = "Vocal", gains = {-2, 0, 3, 3, 0}},
+    {name = "Loudness", gains = {4, 1, -1, 1, 4}}
+  }
+
+  -- gain (dB) per band, read back from the filter's gain entries
+  local function eq_gains_from(filters)
+    local by_freq = {}
+    for _, filter in ipairs(filters or {}) do
+      if type(filter) == "table" and filter.label == EQ_LABEL then
+        local graph = type(filter.params) == "table" and filter.params.graph or ""
+        for freq, gain in tostring(graph):gmatch("entry%((%d+),(%-?%d+)%)") do
+          by_freq[tonumber(freq)] = tonumber(gain)
+        end
+      end
+    end
+    local gains = {}
+    for index, band in ipairs(eq_bands) do gains[index] = by_freq[band.freq] or 0 end
+    return gains
+  end
+
+  local function eq_entries(gains)
+    local entries = {}
+    for index, band in ipairs(eq_bands) do
+      entries[index] = string.format("entry(%d,%d)", band.freq, gains[index] or 0)
+    end
+    return table.concat(entries, ";")
+  end
+
+  -- replaces material-osc's equalizer in af; a flat one is removed
+  local function set_eq(gains)
+    local filters, flat = {}, true
+    for _, filter in ipairs(mp.get_property_native("af") or {}) do
+      if filter.label ~= EQ_LABEL then filters[#filters + 1] = filter end
+    end
+    for index = 1, #eq_bands do
+      if (gains[index] or 0) ~= 0 then flat = false end
+    end
+    if not flat then
+      filters[#filters + 1] = {name = "lavfi", label = EQ_LABEL, params = {
+        graph = "firequalizer=gain_entry='" .. eq_entries(gains) .. "'"}}
+    end
+    mp.set_property_native("af", filters)
+  end
+
+  local function eq_preset_name(gains)
+    for _, preset in ipairs(eq_presets) do
+      local same = true
+      for index = 1, #eq_bands do
+        if (gains[index] or 0) ~= preset.gains[index] then same = false break end
+      end
+      if same then return preset.name end
+    end
+    return "Custom"
+  end
+
+  -- a vertical slider for one band: +12 dB at the top, -12 dB at the bottom
+  local function EqualizerSlider(index, band, on_change, on_done)
+    local node = {
+      gain = 0, interactive = false, dragging = false, track_top = 0, track_bottom = 0,
+      text_alpha = "00", secondary_alpha = "00", inactive_alpha = "00",
+      modifier = Modifier():fillMaxWidth():fillMaxHeight()
+    }
+    local function gain_at_pointer()
+      local half = (node.track_bottom - node.track_top) / 2
+      if half <= 0 then return node.gain end
+      local zero = node.track_top + half
+      return clamp(math.floor((zero - pointer.y) / half * 12 + 0.5), -12, 12)
+    end
+    node.modifier:pointerArea({
+      name = "equalizer-band-" .. band.freq, enabled = false,
+      on_press = function()
+        node.dragging = true
+        on_change(index, gain_at_pointer())
+      end,
+      on_move = function()
+        if node.dragging then on_change(index, gain_at_pointer()) end
+      end,
+      on_release = function()
+        if not node.dragging then return end
+        node.dragging = false
+        on_done(index, gain_at_pointer())
+      end
+    })
+    function node:update(props)
+      update_fields(self, props)
+      self.modifier.pointer_enabled = self.interactive
+    end
+    function node:measure(parent)
+      return apply_modifier_size(self.modifier, {w = 0, h = 0}, parent)
+    end
+    function node:draw(ass, bounds)
+      local x = bounds.x + bounds.w / 2
+      draw_text(ass, x, bounds.y + dp(11), self.gain == 0 and "0" or
+        string.format("%+d", self.gain), 17, "#CAC4D0", self.secondary_alpha,
+        default_text_font, 5)
+      draw_text(ass, x, bounds.y2 - dp(11), band.label, 17, "#CAC4D0",
+        self.secondary_alpha, default_text_font, 5)
+      self.track_top, self.track_bottom = bounds.y + dp(32), bounds.y2 - dp(32)
+      local half = (self.track_bottom - self.track_top) / 2
+      local zero = self.track_top + half
+      local y = zero - half * self.gain / 12
+      local track_w = dp(4)
+      draw_rect(ass, x - track_w / 2, self.track_top, x + track_w / 2,
+        self.track_bottom, "#FFFFFF", self.inactive_alpha)
+      -- filled from 0 dB to the gain, with a tick at 0 dB
+      draw_rect(ass, x - track_w / 2, math.min(y, zero), x + track_w / 2,
+        math.max(y, zero), "#FFFFFF", self.text_alpha)
+      draw_rect(ass, x - dp(8), zero - dp(1), x + dp(8), zero + dp(1),
+        "#CAC4D0", self.secondary_alpha)
+      local handle_h = self.dragging and dp(2) or dp(4)
+      draw_rect(ass, x - dp(12), y - handle_h / 2, x + dp(12), y + handle_h / 2,
+        "#FFFFFF", self.text_alpha)
+    end
+    return node
+  end
+
+  local function EqualizerPopup(on_back)
+    local node = {
+      width = dp(320), height = dp(360), interactive = false,
+      panel_alpha = "00", text_alpha = "00", secondary_alpha = "00",
+      hover_alpha = "00", gains = {}, sliders = {},
+      modifier = Modifier():clickable({
+        name = "equalizer-panel", enabled = false, on_click = function() end
+      })
+    }
+    -- gains while a slider is held, ahead of mpv's af property: the running
+    -- filter is updated with af-command so it isn't rebuilt on every step,
+    -- and af gets the final gains on release
+    local live
+    local function change(index, gain)
+      local gains = live or eq_gains_from(mp.get_property_native("af"))
+      if live and gains[index] == gain then return end
+      gains[index], live = gain, gains
+      local present = false
+      for _, filter in ipairs(mp.get_property_native("af") or {}) do
+        if filter.label == EQ_LABEL then present = true end
+      end
+      if present then
+        mp.commandv("af-command", EQ_LABEL, "gain_entry", eq_entries(gains))
+      else
+        set_eq(gains)
+      end
+      render()
+    end
+    local function done(index, gain)
+      local gains = live or eq_gains_from(mp.get_property_native("af"))
+      gains[index], live = gain, nil
+      set_eq(gains)
+    end
+    local function step_preset(direction)
+      local name = eq_preset_name(eq_gains_from(mp.get_property_native("af")))
+      set_eq(cycle_option(eq_presets, name, direction,
+        function(preset) return preset.name end).gains)
+    end
+    node.header = ChapterHeader(on_back, "Equalizer", "arrow_back", {
+      name = "equalizer-reset", icon = "restart_alt", tooltip = "Reset Equalizer",
+      on_click = function() set_eq({}) end
+    })
+    node.preset_row = SubtitleAdjustRow("equalizer-preset", "Preset",
+      function() step_preset(-1) end, function() step_preset(1) end)
+    for index, band in ipairs(eq_bands) do
+      node.sliders[index] = EqualizerSlider(index, band, change, done)
+    end
+    function node:update(props)
+      update_fields(self, props)
+      self.modifier.fixed_width, self.modifier.fixed_height = self.width, self.height
+      self.modifier.pointer_enabled = self.interactive
+      self.header:update({alpha = self.text_alpha, hover_alpha = self.hover_alpha,
+        interactive = self.interactive})
+      local gains = live or self.gains
+      self.preset_row:update({interactive = self.interactive,
+        text_alpha = self.text_alpha, secondary_alpha = self.secondary_alpha,
+        hover_alpha = self.hover_alpha, value = eq_preset_name(gains)})
+      local opacity = 1 - (tonumber(self.text_alpha, 16) or 0) / 255
+      for index, slider in ipairs(self.sliders) do
+        slider:update({interactive = self.interactive, gain = gains[index] or 0,
+          text_alpha = self.text_alpha, secondary_alpha = self.secondary_alpha,
+          inactive_alpha = ass_alpha_for_opacity(opacity * 0.4)})
+      end
+    end
+    function node:measure(parent)
+      return apply_modifier_size(self.modifier, {w = self.width, h = self.height}, parent)
+    end
+    function node:draw(ass, bounds)
+      draw_box(ass, bounds.x, bounds.y, bounds.x2, bounds.y2,
+        dp(30), "#050708", self.panel_alpha)
+      draw_node(self.header, ass, Rect({x = bounds.x, y = bounds.y,
+        w = bounds.w, h = dp(56)}))
+      draw_node(self.preset_row, ass, Rect({x = bounds.x + dp(8), y = bounds.y + dp(60),
+        w = bounds.w - dp(16), h = dp(44)}))
+      -- one column per band below the preset row
+      local area = Rect({x = bounds.x + dp(16), y = bounds.y + dp(112),
+        w = bounds.w - dp(32), h = bounds.h - dp(124)})
+      local column_w = area.w / #self.sliders
+      for index, slider in ipairs(self.sliders) do
+        draw_node(slider, ass, Rect({x = area.x + (index - 1) * column_w, y = area.y,
+          w = column_w, h = area.h}))
+      end
+    end
+    return node
+  end
 
   local function AudioSettingsPopup(on_back)
     local node = {
       width = dp(320), height = dp(200), interactive = false,
       panel_alpha = "00", text_alpha = "00", secondary_alpha = "00",
-      hover_alpha = "00", delay = 0, device = "", normalize = false,
+      hover_alpha = "00", delay = 0, device = "", equalizer = "Off",
       modifier = Modifier():clickable({
         name = "audio-settings-panel", enabled = false, on_click = function() end
       })
@@ -1225,15 +1545,15 @@ end
       on_click = function()
         mp.set_property_number("audio-delay", services.audio_defaults.delay)
         mp.set_property("audio-device", services.audio_defaults.device)
-        if node.normalize then mp.commandv("af", "remove", "@mosc-normalize") end
+        set_eq({})
       end
     })
     node.delay_row = SubtitleAdjustRow("audio-settings-delay", "Delay",
       function() shift_delay(-0.05) end, function() shift_delay(0.05) end)
     node.device_row = SettingsActionRow("audio-settings-device", "speaker",
       function() set_settings_page("audio_devices") end)
-    node.normalize_row = SettingsActionRow("audio-settings-normalize", "graphic_eq",
-      function() mp.commandv("af", "toggle", NORMALIZE_FILTER) end)
+    node.equalizer_row = SettingsActionRow("audio-settings-equalizer", "equalizer",
+      function() set_settings_page("audio_eq") end)
     function node:update(props)
       update_fields(self, props)
       self.modifier.fixed_width, self.modifier.fixed_height = self.width, self.height
@@ -1246,8 +1566,8 @@ end
       self.delay_row:update(common)
       common.label, common.value = "Device", self.device
       self.device_row:update(common)
-      common.label, common.value = "Normalize volume", self.normalize and "On" or "Off"
-      self.normalize_row:update(common)
+      common.label, common.value = "Equalizer", self.equalizer
+      self.equalizer_row:update(common)
     end
     function node:measure(parent)
       return apply_modifier_size(self.modifier, {w = self.width, h = self.height}, parent)
@@ -1258,7 +1578,7 @@ end
       draw_node(self.header, ass, Rect({x = bounds.x, y = bounds.y,
         w = bounds.w, h = dp(56)}))
       local y = bounds.y + dp(60)
-      for _, row in ipairs({self.delay_row, self.device_row, self.normalize_row}) do
+      for _, row in ipairs({self.delay_row, self.device_row, self.equalizer_row}) do
         draw_node(row, ass, Rect({x = bounds.x + dp(8), y = y,
           w = bounds.w - dp(16), h = dp(44)}))
         y = y + dp(44)
@@ -1378,10 +1698,12 @@ end
     })
     node.speed = SpeedPopup(function() set_settings_page("root") end)
     node.subtitle_style = SubtitleStylePopup(function() set_settings_page("subtitles") end)
+    node.video_hdr = HdrSettingsPopup(function() set_settings_page("video_settings") end)
     node.video_settings = VideoSettingsPopup(function()
       set_settings_page("video")
     end)
     node.audio_settings = AudioSettingsPopup(function() set_settings_page("audio") end)
+    node.audio_eq = EqualizerPopup(function() set_settings_page("audio_settings") end)
     node.audio_devices = TrackPopup(function() set_settings_page("audio_settings") end, {
       name = "settings-audio-devices", title = "Audio Device",
       action_icon = "arrow_back", state = settings_state,
@@ -1503,6 +1825,8 @@ end
         page_props.saturation = self.video_saturation
         page_props.rotation = self.video_rotation
         page_props.shader_count = #self.shader_items
+        page_props.hdr = self.video_is_hdr and
+          hdr_choice_label(self.video_hdr_values["tone-mapping"]) or false
         self.video_settings:update(page_props)
       elseif settings_state.page == "video_crop" then
         page_props.selected = self.video_crop_selected
@@ -1513,9 +1837,14 @@ end
       elseif settings_state.page == "video_shaders" then
         page_props.items = self.shader_items
         self.video_shaders:update(page_props)
+      elseif settings_state.page == "video_hdr" then
+        page_props.values = self.video_hdr_values
+        self.video_hdr:update(page_props)
       elseif settings_state.page == "audio_settings" then
         page_props.delay, page_props.device = self.audio_delay, self.audio_device
-        page_props.normalize = self.audio_normalize
+        local gains = eq_gains_from(self.audio_filters)
+        local name = eq_preset_name(gains)
+        page_props.equalizer = name == "Flat" and "Off" or name
         for _, item in ipairs(self.audio_device_items or {}) do
           if item.id == self.audio_device then page_props.device = item.label end
         end
@@ -1524,6 +1853,9 @@ end
         page_props.items = self.audio_device_items or {}
         page_props.active_id = self.audio_device
         self.audio_devices:update(page_props)
+      elseif settings_state.page == "audio_eq" then
+        page_props.gains = eq_gains_from(self.audio_filters)
+        self.audio_eq:update(page_props)
       end
     end
     function node:measure(parent)
@@ -1556,8 +1888,10 @@ end
       if settings_state.page == "video_shaders" then
         page = self.video_shaders
       end
+      if settings_state.page == "video_hdr" then page = self.video_hdr end
       if settings_state.page == "audio_settings" then page = self.audio_settings end
       if settings_state.page == "audio_devices" then page = self.audio_devices end
+      if settings_state.page == "audio_eq" then page = self.audio_eq end
       if page then
         push_clip(bounds)
         page:draw(ass, bounds)
@@ -1679,7 +2013,8 @@ end
         local desired_w = wide_page and dp(420) or
           ((settings_state.page == "video_crop" or
               settings_state.page == "video_aspect") and dp(400) or
-            (settings_state.page == "video_settings" and dp(380) or dp(320)))
+            ((settings_state.page == "video_settings" or
+              settings_state.page == "video_hdr") and dp(380) or dp(320)))
         local target_w = math.max(dp(300), math.min(desired_w, viewport.w - dp(24)))
         local item_count = 0
         if settings_state.page == "video" then item_count = #video_items
@@ -1699,13 +2034,16 @@ end
         if settings_state.page == "root" then
           desired_h = dp(308)
         elseif settings_state.page == "speed" then desired_h = dp(190)
-        elseif settings_state.page == "subtitle_style" then desired_h = dp(332)
-        elseif settings_state.page == "video_settings" then desired_h = dp(332)
+        elseif settings_state.page == "subtitle_style" then desired_h = dp(376)
+        elseif settings_state.page == "video_settings" then
+          desired_h = snapshot.video_is_hdr and dp(376) or dp(332)
+        elseif settings_state.page == "video_hdr" then desired_h = dp(200)
         elseif settings_state.page == "video_crop" or
           settings_state.page == "video_aspect" then desired_h = dp(164)
         elseif settings_state.page == "video_shaders" and item_count == 0 then
           desired_h = dp(116)
         elseif settings_state.page == "audio_settings" then desired_h = dp(200)
+        elseif settings_state.page == "audio_eq" then desired_h = dp(360)
         else
           local has_footer = settings_state.page == "subtitles" or
             settings_state.page == "secondary_subtitles" or
@@ -1783,10 +2121,12 @@ end
         props.video_saturation = snapshot.video_saturation or 0
         props.video_rotation = snapshot.video_rotation or 0
         props.shader_items = snapshot.shader_items or {}
+        props.video_is_hdr = snapshot.video_is_hdr == true
+        props.video_hdr_values = snapshot.video_hdr_values or {}
         props.audio_delay = snapshot.audio_delay or 0
         props.audio_device = snapshot.audio_device or "auto"
         props.audio_device_items = snapshot.audio_device_items or {}
-        props.audio_normalize = snapshot.audio_normalize == true
+        props.audio_filters = snapshot.audio_filters or {}
         popup:update(props)
       end
     })
