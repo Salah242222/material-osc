@@ -666,11 +666,8 @@ local text_intrinsic_width = text_metrics.width
 local truncate_utf8_to_width = text_metrics.truncate_to_width
 
 local configured_volume_max = mp.get_property_number("volume-max", 100) or 100
-local max_volume_percentage = configured_volume_max
-if opts.max_volume_percentage ~= option_defaults.max_volume_percentage then
-  max_volume_percentage = opts.max_volume_percentage
-end
-max_volume_percentage = math.max(100, max_volume_percentage)
+local max_volume_percentage = math.max(100, opts.max_volume_percentage > 0 and
+  opts.max_volume_percentage or configured_volume_max)
 mp.set_property_number("volume-max", max_volume_percentage)
 
 local ass_color = function(hex) return ui_renderer:ass_color(hex) end
@@ -1082,6 +1079,11 @@ playback_indicator = playback_indicator_module.new({
 toast_service:bind(playback_indicator)
 services.playback_indicator = playback_indicator
 services.loading = {draw = draw_loading_shape_morph}
+-- audio settings at start (from mpv.conf, else mpv's defaults), for reset
+services.audio_defaults = {
+  delay = mp.get_property_number("audio-delay", 0),
+  device = mp.get_property("audio-device", "auto")
+}
 local temporary_speed = temporary_speed_module.new({
   state = runtime.temporary_speed,
   mp = mp,
@@ -1380,7 +1382,8 @@ options_update_handler = function(changed)
     app:update_video_presence(runtime.snapshot)
   end
   if changed.max_volume_percentage then
-    max_volume_percentage = opts.max_volume_percentage
+    max_volume_percentage = math.max(100, opts.max_volume_percentage > 0 and
+      opts.max_volume_percentage or configured_volume_max)
     services.config.max_volume_percentage = max_volume_percentage
     mp.set_property_number("volume-max", max_volume_percentage)
   end
