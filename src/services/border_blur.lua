@@ -5,7 +5,7 @@ local border_blur = {}
 
 function border_blur.new(args)
   local mp = args.mp
-  local service = {held = nil}
+  local service = {}
 
   local function sync()
     local border = mp.get_property_number("sub-outline-size", 0) or 0
@@ -14,9 +14,8 @@ function border_blur.new(args)
       service.held = blur
       mp.set_property_number("sub-blur", 0)
     elseif border > 0 and service.held then
-      local held = service.held
+      if blur == 0 then mp.set_property_number("sub-blur", service.held) end
       service.held = nil
-      if blur == 0 then mp.set_property_number("sub-blur", held) end
     end
   end
   mp.observe_property("sub-outline-size", "number", sync)
