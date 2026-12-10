@@ -85,14 +85,10 @@ function animation_coordinator.new(args)
     if runtime.volume.animation:is_running() and args.horizontal_volume() then
       return "full"
     end
+    -- (the settings gear turns with its panel, on the controls' layer)
     if runtime.playlist.controls_opacity:is_running() or
-      runtime.controller.opacity:is_running() then
-      return "visual"
-    end
-    -- the settings gear turns with its panel and is drawn with its pill, so
-    -- that layer redraws too (a gear on the hover layer flickered as the
-    -- controls slid)
-    if runtime.settings.animation:is_running() then
+      runtime.controller.opacity:is_running() or
+      runtime.settings.animation:is_running() then
       return "visual"
     end
     if runtime.window_controls.opacity:is_running() then

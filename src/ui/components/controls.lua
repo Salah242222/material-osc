@@ -905,8 +905,6 @@ function controls.new(services)
       visible = config.opts.screenshot_button,
       child = node.screenshot
     })
-    -- the gear turns as Settings opens and back as it closes, as on YouTube
-    -- (its layer redraws while the panel animates, see render_mode)
     node.settings = IconButton({name = "settings-button", icon = "settings",
       horizontal_padding = 6, tooltip = "Settings",
       shortcut = "open-settings",
@@ -963,6 +961,7 @@ function controls.new(services)
 
     function node:update(snapshot, static_changed)
       self.sponsorblock:update()
+      -- the gear turns as Settings opens, as on YouTube
       self.settings.rotation = 30 * settings_state.animation.value
       self.screenshot_visibility:set_visible(config.opts.screenshot_button)
       self.pip_visibility:set_visible(config.opts.pip_button)
