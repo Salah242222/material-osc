@@ -96,14 +96,12 @@ function filesystem.new(args)
 
   -- deletes a folder (or file) and everything in it, without holding up the
   -- player; detached, it carries on after mpv quits
-  function service:remove_tree_async(path, callback, detached)
-    callback = callback or function() end
-    if not path or path == "" then return callback(false) end
+  function service:remove_tree_async(path, detached)
+    if not path or path == "" then return end
     local command = runtime.is_windows and windows_command.powershell(
       "Remove-Item -LiteralPath $argument1 -Recurse -Force", {path}) or
       {"rm", "-rf", path}
-    process:run_async(command, detached and {detach = true} or nil,
-      function(ok) callback(ok) end)
+    process:run_async(command, detached and {detach = true} or nil)
   end
 
   -- ensure_directory without holding up the player: callback(ok, reason)
