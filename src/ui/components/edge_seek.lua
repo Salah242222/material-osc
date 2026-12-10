@@ -32,26 +32,21 @@ function edge_seek.new(services)
       end)
     end
     if side == "right" and opts.edge_hold_speed then
-      -- holding the right side plays at the temporary speed, as on YouTube;
-      -- a quick click still seeks
+      -- holding the right side plays at the temporary speed, as on YouTube
+      -- (a paused video too, until let go); a quick click still seeks
       local visual = state.edge_seek.right
       bounds.on_press = function()
-        visual.holding = false
         timers:after(visual, "hold_timer", 0.4, function()
-          visual.holding = true
-          -- a paused video plays while held and pauses again on release
-          visual.was_paused = mp.get_property_bool("pause", false)
-          if visual.was_paused then mp.set_property_bool("pause", false) end
+          visual.holding = mp.get_property_bool("pause") and "paused" or "playing"
+          mp.set_property_bool("pause", false)
           services.temporary_speed:activate()
         end)
       end
       bounds.on_cancel = function()
         timers:cancel(visual, "hold_timer")
-        if visual.holding then
-          services.temporary_speed:deactivate()
-          if visual.was_paused then mp.set_property_bool("pause", true) end
-        end
-        visual.holding, visual.was_paused = false, false
+        if visual.holding then services.temporary_speed:deactivate() end
+        if visual.holding == "paused" then mp.set_property_bool("pause", true) end
+        visual.holding = nil
       end
       bounds.on_release = function()
         local held = visual.holding
