@@ -49,7 +49,7 @@ function controls.new(services)
     end
     function node:grow(draw)
       ui.grow(self.bounds, self.anchor, state.controller.opacity.value, draw,
-        self.bounds and trailing and trailing(self.bounds) or 0)
+        self.bounds and trailing and trailing(self.bounds))
     end
     function node:draw(ass, bounds)
       self.bounds = bounds
@@ -1243,17 +1243,14 @@ function controls.new(services)
 
     function node:draw(ass, bounds)
       local shown = state.window_controls.opacity.value
-      local opacity = clamp(shown, 0, 1)
-      if ui.sliding() then
+      -- they slide or grow in instead of fading
+      local opacity = config.opts.controls_animation == "fade" and
+        clamp(shown, 0, 1) or 1
+      if ui.sliding() and is_render_pass("interaction") then
         -- drop in from above the window like the controls slide up; the base
         -- pass only places the click areas, so they stay where it comes to rest
-        if is_render_pass("interaction") then
-          bounds = Rect({x = bounds.x, w = bounds.w, h = bounds.h,
-            y = bounds.y - (1 - shown) * bounds.y2})
-        end
-        opacity = 1
-      elseif config.opts.controls_animation == "grow" then
-        opacity = 1
+        bounds = Rect({x = bounds.x, w = bounds.w, h = bounds.h,
+          y = bounds.y - (1 - shown) * bounds.y2})
       end
       local icon_alpha = ass_alpha_for_opacity(opacity)
       self.pill.modifier.background_alpha =

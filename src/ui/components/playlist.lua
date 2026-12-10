@@ -567,14 +567,15 @@ function playlist.new(services, trailing)
         (source.x2 + dp(8)) or 0
       local shown = Rect({x = source.x - shift, y = source.y,
         w = source.w, h = source.h})
+      local function draw_shown(draw)
+        ui.without_fade(function()
+          ui.grow(shown, "left", state.controller.opacity.value, draw)
+        end)
+      end
       if is_render_pass("interaction") then
         if self.morph == 0 and not playlist_state.open and
           not morphing then
-          ui.without_fade(function()
-            ui.grow(shown, "left", state.controller.opacity.value, function()
-              draw_control_buttons(ass, shown, shown, 0)
-            end)
-          end)
+          draw_shown(function() draw_control_buttons(ass, shown, shown, 0) end)
         end
         if trailing_size.w > 0 then
           draw_node(self.trailing, ass, trailing_bounds)
@@ -589,17 +590,15 @@ function playlist.new(services, trailing)
       local available = math.max(0,
         trailing_bounds.x - title_x - trailing_gap)
       title = truncate_to_width(title, available, 24)
-      ui.without_fade(function()
-        if self.morph == 0 and not playlist_state.open and
-          not morphing then
-          ui.grow(shown, "left", state.controller.opacity.value, function()
-            draw_box(ass, shown.x, shown.y, shown.x2, shown.y2,
-              shown.h / 2, "#050708",
-              alpha(self.controls_opacity * (1 - 0x58 / 255)))
-            draw_control_buttons(ass, shown, shown, 0)
-          end)
-        end
-      end)
+      if self.morph == 0 and not playlist_state.open and
+        not morphing then
+        draw_shown(function()
+          draw_box(ass, shown.x, shown.y, shown.x2, shown.y2,
+            shown.h / 2, "#050708",
+            alpha(self.controls_opacity * (1 - 0x58 / 255)))
+          draw_control_buttons(ass, shown, shown, 0)
+        end)
+      end
       ui.draw_shadowed_text(ass, title_x, bounds.y + bounds.h / 2,
         title, 24, "#FFFFFF", alpha(self.controls_opacity),
         default_text_font, 4)

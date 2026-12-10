@@ -172,14 +172,20 @@ function animation_coordinator.new(args)
       runtime.edge_seek.right.opacity.target ~= (wants_right and 1 or 0)
   end
 
+  -- updates a spring of the controls; once it stops, it's back to the
+  -- subtitles' pace after a sped-up turn. True when it just stopped
+  local function settle(spring, now)
+    local moving = spring:is_running()
+    spring:update(now)
+    if moving and not spring:is_running() then
+      spring.stiffness, spring.damping = 420, 32
+      return true
+    end
+  end
+
   function service:update(now)
-    local sliding = runtime.controller.opacity:is_running()
-    runtime.controller.opacity:update(now)
-    if sliding and not runtime.controller.opacity:is_running() then
+    if settle(runtime.controller.opacity, now) then
       runtime.controller.settled = true
-      -- back to the subtitles' pace after a sped-up turn
-      runtime.controller.opacity.stiffness = 420
-      runtime.controller.opacity.damping = 32
     end
     runtime.controller.reveal:update(now)
     runtime.seek.preview_opacity:set_target(
@@ -198,11 +204,7 @@ function animation_coordinator.new(args)
     end
     buttons:set_target(buttons_target, now,
       window_controls_visible and 0.12 or 0.18)
-    local buttons_moving = buttons:is_running()
-    buttons:update(now)
-    if buttons_moving and not buttons:is_running() then
-      buttons.stiffness, buttons.damping = 420, 32
-    end
+    settle(buttons, now)
     local context_visible = runtime.context_menu.open or
       runtime.context_menu.pending_x ~= nil or
       runtime.context_menu.animation:is_running() or
